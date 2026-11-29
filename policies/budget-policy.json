@@ -1,0 +1,11 @@
+{
+  "$schema": "../tools/mobile/schemas/budget.schema.json",
+  "schemaVersion": "1.0",
+  "monthly": {
+    "easBuilds": 15,
+    "workflowRuns": 60,
+    "simulatorMinutes": 120,
+    "agentRuns": 20
+  },
+  "simulatorMaxMinutes": 30
+}

@@ -1,3 +1,9 @@
 # Every file in this repository is owned by the maintainer.
 # Pull requests that touch any file need the maintainer's approval before they can merge.
 * @mihirkavi
+
+# mobile-infra: release policy and pipeline need the owner's review
+/policies/ @mihirkavi
+/mobile.config.json @mihirkavi
+/tools/mobile/ @mihirkavi
+/.eas/ @mihirkavi

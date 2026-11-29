@@ -1,0 +1,65 @@
+# mobile-infra: signed store builds for a verified release, uploaded to
+# TestFlight / Play internal testing. Started by `mobile release request`
+# at an exact commit on the release branch. A PERSON approves twice in the
+# Expo dashboard: before spending builds, and before anything reaches testers.
+# Public release (App Review / production track) is a separate, later step.
+name: Release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [all, ios, android]
+        default: all
+        description: Platforms the release plan says need a native build
+      release_id:
+        type: string
+        required: true
+        description: Release manifest id from `mobile release prepare`
+
+concurrency:
+  group: release-candidate
+  cancel_in_progress: false
+
+jobs:
+  approve_build:
+    name: Approve release builds (person)
+    type: require-approval
+
+  build_ios:
+    needs: [approve_build]
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'ios' }}
+    type: build
+    params:
+      platform: ios
+      profile: production
+      message: release ${{ inputs.release_id }}
+
+  build_android:
+    needs: [approve_build]
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'android' }}
+    type: build
+    params:
+      platform: android
+      profile: production
+      message: release ${{ inputs.release_id }}
+
+  approve_distribution:
+    name: Approve upload to testing tracks (person)
+    after: [build_ios, build_android]
+    type: require-approval
+
+  submit_ios:
+    needs: [build_ios, approve_distribution]
+    type: submit
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id }}
+      profile: production
+
+  submit_android:
+    needs: [build_android, approve_distribution]
+    type: submit
+    params:
+      build_id: ${{ needs.build_android.outputs.build_id }}
+      profile: production

@@ -1,0 +1,10 @@
+# mobile-infra smoke flow: the app launches to its first screen without a crash.
+# Replace the assertion with text from your first screen.
+appId: com.mihirkavi.convo
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: ".*Open Media.*"
+    timeout: 20000
+- takeScreenshot: smoke-launch

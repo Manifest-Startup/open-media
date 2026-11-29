@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mobile-infra/budget.schema.json",
+  "title": "policies/budget-policy.json (monthly limits; 0 = never without explicit approval)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "monthly"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "monthly": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "easBuilds": { "type": "integer", "minimum": 0 },
+        "workflowRuns": { "type": "integer", "minimum": 0 },
+        "simulatorMinutes": { "type": "integer", "minimum": 0 },
+        "agentRuns": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "simulatorMaxMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
+    "paidPlanRequired": { "type": "array", "items": { "type": "string" } }
+  }
+}

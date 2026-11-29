@@ -1,0 +1,40 @@
+# mobile-infra: deterministic PR gate on GitHub Actions (free for public repos).
+# Cloud builds and device tests run on EAS, not here, so nothing is duplicated.
+name: mobile-validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: mobile-validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      # The root type check also covers services/mail-sync, which has its own lockfile.
+      - run: npm ci --prefix services/mail-sync
+      - name: Config, policies and adapters
+        run: node tools/mobile/mobile.mjs config validate --json && node tools/mobile/mobile.mjs adapters check --json
+      - name: Local gates (typecheck, unit, integration)
+        run: node tools/mobile/mobile.mjs test all --json
+      - name: Security audit
+        run: node tools/mobile/mobile.mjs audit --json

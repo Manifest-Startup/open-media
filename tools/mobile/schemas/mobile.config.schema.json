@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mobile-infra/mobile.config.schema.json",
+  "title": "mobile.config.json: the only project-specific input to mobile-infra",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "name", "kind"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "name": { "type": "string" },
+    "kind": { "enum": ["expo", "native-ios"], "description": "expo = Expo/React Native app built with EAS; native-ios = Xcode project built with Xcode Cloud or xcodebuild" },
+    "appRoot": { "type": "string", "description": "Folder holding app.json/eas.json (expo) or the .xcodeproj parent (native-ios), relative to the repo root. Default '.'" },
+    "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+    "expo": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "owner": { "type": "string" },
+        "slug": { "type": "string" },
+        "projectId": { "type": "string" }
+      }
+    },
+    "ios": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "bundleId": { "type": "string" },
+        "ascAppId": { "type": "string", "pattern": "^[0-9]+$" },
+        "xcodeProject": { "type": "string" },
+        "scheme": { "type": "string" },
+        "testDestination": { "type": "string" }
+      }
+    },
+    "android": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "package": { "type": "string" },
+        "playTrack": { "enum": ["internal", "alpha", "beta", "production"] }
+      }
+    },
+    "environments": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/environment" }
+    },
+    "tests": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "typecheck": { "type": "string" },
+        "unit": { "type": "string" },
+        "integration": { "type": "string" },
+        "e2eFlows": { "type": "string", "description": "Maestro flow folder, relative to appRoot" },
+        "agenticPrompts": { "type": "string" }
+      }
+    },
+    "policiesDir": { "type": "string" },
+    "monitoring": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "provider": { "enum": ["none", "expo-observe", "sentry", "app-store-connect"] } }
+    }
+  },
+  "$defs": {
+    "environment": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "easEnvironment": { "enum": ["development", "preview", "production"] },
+        "buildProfile": { "type": "string" },
+        "updateChannel": { "type": "string" },
+        "distribution": { "enum": ["simulator", "internal", "testflight", "play-internal", "store"] },
+        "protected": { "type": "boolean" }
+      }
+    }
+  }
+}

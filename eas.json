@@ -10,6 +10,9 @@
       "node": "22.13.1",
       "ios": {
         "image": "latest"
+      },
+      "env": {
+        "EXPO_PUBLIC_SIGN_IN_EMAIL_CODES": "1"
       }
     },
     "appetize": {
@@ -22,6 +25,51 @@
       },
       "android": {
         "buildType": "apk"
+      }
+    },
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_SIGN_IN_EMAIL_CODES": "1"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "channel": "preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_SIGN_IN_EMAIL_CODES": "1"
+      }
+    },
+    "e2e-test": {
+      "distribution": "internal",
+      "environment": "preview",
+      "withoutCredentials": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_SIGN_IN_EMAIL_CODES": "1"
+      }
+    },
+    "preview-device": {
+      "extends": "preview",
+      "ios": {
+        "simulator": false
       }
     }
   },

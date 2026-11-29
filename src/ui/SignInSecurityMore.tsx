@@ -1,7 +1,7 @@
 import Ionicons from './Icon';
 import { useThemedStyles } from './useThemedStyles';
 import { memo, useCallback, useEffect, useState } from 'react';
-import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import {
   addSignInPasskey, authenticatorApp, cancelAuthenticatorApp, completePasskeyStep, ConnectedApp, confirmAuthenticatorApp, disconnectApp, listConnectedApps, listSignInPasskeys, needsSecondStepFirst,
@@ -115,6 +115,11 @@ export function SecondStepSettings({ email }: { email?: string }) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
+  // Phones: the share sheet saves the codes to Files, Notes or a password manager (web downloads a file).
+  const share = () => {
+    if (!codes) return;
+    Share.share({ title: 'Open Media recovery codes', message: recoveryCodesFile(codes, email) }).catch(() => undefined);
+  };
   return <>
     <Text style={styles.subtitle}>Second step</Text>
     <View style={styles.card}>
@@ -152,7 +157,7 @@ export function SecondStepSettings({ email }: { email?: string }) {
         <Text style={styles.hint}>Save these now: they are shown only once, and making new codes replaces them all.</Text>
         <View style={styles.codes}>{codes.map((item) => <Text key={item} selectable style={styles.codeItem}>{item}</Text>)}</View>
         <View style={styles.actions}>
-          {Platform.OS === 'web' ? <Pressable accessibilityRole="button" onPress={download} style={[styles.small, styles.smallOn]}><View style={styles.inline}><Ionicons name="download-outline" size={16} color={colors.surface} /><Text style={styles.smallTextOn}>Download</Text></View></Pressable> : null}
+          {Platform.OS === 'web' ? <Pressable accessibilityRole="button" onPress={download} style={[styles.small, styles.smallOn]}><View style={styles.inline}><Ionicons name="download-outline" size={16} color={colors.surface} /><Text style={styles.smallTextOn}>Download</Text></View></Pressable> : <Pressable accessibilityRole="button" onPress={share} style={[styles.small, styles.smallOn]}><View style={styles.inline}><Ionicons name="share-outline" size={16} color={colors.surface} /><Text style={styles.smallTextOn}>Save or share</Text></View></Pressable>}
           <Pressable accessibilityRole="button" onPress={() => setCodes(undefined)} style={styles.small}><Text style={styles.smallText}>I saved them</Text></Pressable>
         </View>
       </View> : null}

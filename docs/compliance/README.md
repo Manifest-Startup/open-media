@@ -29,5 +29,6 @@ Each report follows [TEMPLATE.md](TEMPLATE.md). The core of each report is a **r
 | Messaging bridges (WhatsApp, Signal, Telegram and others) | Chat bridges (ADR 0011) | Not yet written | Opt-in | |
 | Manifest | Connected app (ADR 0041) | Not yet written | Live | |
 | ONDC | Seller app (ADR 0015) | Not yet written | Phase 1 | |
+| Expo (EAS) | App builds, tests and Expo MCP for agents | [expo.md](expo.md) | Live since 2026-11-29 | 2026-11-29 |
 
 Write a connection's report before turning it on for real accounts, and add it to this index.

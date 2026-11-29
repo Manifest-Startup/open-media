@@ -1,0 +1,358 @@
+{
+  "$schema": "./schemas/capabilities.schema.json",
+  "schemaVersion": "1.0",
+  "generatedBy": "mobile-infra 0.1.0",
+  "project": {
+    "name": "Open Media",
+    "kind": "expo",
+    "repository": "Manifest-Startup/open-media",
+    "appRoot": ".",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "identifiers": {
+      "iosBundleId": "com.mihirkavi.convo",
+      "androidPackage": "com.mihirkavi.convo",
+      "easProjectId": "2f0016fb-678c-415a-9ed7-dda81c8ecb52",
+      "ascAppId": "6799836559"
+    }
+  },
+  "capabilities": {
+    "cloudBuild": {
+      "status": "configured",
+      "detail": "EAS Build profiles: production, appetize, development, preview, e2e-test"
+    },
+    "easWorkflows": {
+      "status": "configured",
+      "detail": ".eas/workflows/agentic-ci.yml, .eas/workflows/e2e.yml, .eas/workflows/preview.yml, .eas/workflows/release-candidate.yml"
+    },
+    "storeSubmission": {
+      "status": "configured",
+      "detail": "EAS Submit profiles: production (ASC app 6799836559)"
+    },
+    "otaUpdates": {
+      "status": "not-configured",
+      "detail": "expo-updates not installed/configured"
+    },
+    "cloudSimulators": {
+      "status": "available",
+      "detail": "Expo Simulators (experimental, paid plan): `mobile simulator start` checks availability first"
+    },
+    "agenticTesting": {
+      "status": "configured",
+      "detail": "EAS agentic workflow present; needs EXPO_TOKEN_SIMULATOR + an agent key in the EAS preview environment"
+    },
+    "releasePlanning": {
+      "status": "available",
+      "detail": "fingerprint + config diff planner"
+    },
+    "unitTests": {
+      "status": "configured",
+      "detail": "npm test --silent"
+    },
+    "e2eTests": {
+      "status": "configured",
+      "detail": "1 Maestro flow(s)"
+    },
+    "deviceControl": {
+      "status": "available",
+      "detail": "agent-device (local); cloud via eas simulator:exec"
+    },
+    "githubIntegration": {
+      "status": "available",
+      "detail": "gh as mihirkavi"
+    }
+  },
+  "interfaces": {
+    "cli": "npm run mobile -- <command> [--json]",
+    "mcp": [
+      {
+        "name": "mobile",
+        "transport": "stdio",
+        "command": "node tools/mobile/mobile.mjs mcp",
+        "scope": "this project's operations (policy-enforced)"
+      },
+      {
+        "name": "expo",
+        "transport": "http",
+        "url": "https://mcp.expo.dev/mcp",
+        "scope": "official Expo MCP: builds, workflows, sandboxes, docs (OAuth)"
+      },
+      {
+        "name": "asc-mcp",
+        "transport": "stdio",
+        "scope": "App Store Connect/TestFlight (machine-level, not in repo)"
+      }
+    ],
+    "instructions": "AGENTS.md",
+    "documentation": "docs/mobile/"
+  },
+  "environments": [
+    "development",
+    "preview",
+    "staging",
+    "production"
+  ],
+  "policies": {
+    "permissions": "policies/agent-permissions.json",
+    "budget": "policies/budget-policy.json",
+    "release": "policies/release-policy.json"
+  },
+  "operations": [
+    {
+      "name": "init",
+      "cli": "mobile init",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "setup",
+      "cli": "mobile setup",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "adapters.check",
+      "cli": "mobile adapters check",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "adapters.sync",
+      "cli": "mobile adapters sync",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "discover",
+      "cli": "mobile discover",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "auth.status",
+      "cli": "mobile auth status",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "capabilities",
+      "cli": "mobile capabilities",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "doctor",
+      "cli": "mobile doctor",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "config.validate",
+      "cli": "mobile config validate",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "status",
+      "cli": "mobile status",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "audit",
+      "cli": "mobile audit",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "cleanup",
+      "cli": "mobile cleanup",
+      "policy": "automatic",
+      "mutates": "cloud"
+    },
+    {
+      "name": "tools.check",
+      "cli": "mobile tools",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "build",
+      "cli": "mobile build",
+      "policy": "budget",
+      "mutates": "cloud",
+      "cost": "1 EAS build per platform (counts against plan credits)"
+    },
+    {
+      "name": "build.status",
+      "cli": "mobile build status",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "build.list",
+      "cli": "mobile build list",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "workflow.run",
+      "cli": "mobile workflow run",
+      "policy": "budget",
+      "mutates": "cloud",
+      "cost": "EAS workflow compute (+ builds it starts)"
+    },
+    {
+      "name": "workflow.status",
+      "cli": "mobile workflow status",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "logs",
+      "cli": "mobile logs",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "diagnose",
+      "cli": "mobile diagnose",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "preview.create",
+      "cli": "mobile preview create",
+      "policy": "budget",
+      "mutates": "cloud",
+      "cost": "1 workflow run (+ a build when the fingerprint is new)"
+    },
+    {
+      "name": "preview.status",
+      "cli": "mobile preview status",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "simulator.start",
+      "cli": "mobile simulator start",
+      "policy": "budget",
+      "mutates": "cloud",
+      "cost": "simulator minutes (paid Expo plan)"
+    },
+    {
+      "name": "simulator.inspect",
+      "cli": "mobile simulator inspect",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "simulator.stop",
+      "cli": "mobile simulator stop",
+      "policy": "automatic",
+      "mutates": "cloud"
+    },
+    {
+      "name": "device",
+      "cli": "mobile device",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "test.typecheck",
+      "cli": "mobile test typecheck",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "test.unit",
+      "cli": "mobile test unit",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "test.integration",
+      "cli": "mobile test integration",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "test.e2e",
+      "cli": "mobile test e2e",
+      "policy": "budget",
+      "mutates": "cloud",
+      "cost": "cloud: 1 workflow run + emulator/simulator time; local: free"
+    },
+    {
+      "name": "test.agentic",
+      "cli": "mobile test agentic",
+      "policy": "budget",
+      "mutates": "cloud",
+      "cost": "cloud: workflow run + simulator + model tokens"
+    },
+    {
+      "name": "test.all",
+      "cli": "mobile test all",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "release.plan",
+      "cli": "mobile release plan",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "release.prepare",
+      "cli": "mobile release prepare",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "release.verify",
+      "cli": "mobile release verify",
+      "policy": "automatic",
+      "mutates": "local"
+    },
+    {
+      "name": "release.request",
+      "cli": "mobile release request",
+      "policy": "budget",
+      "mutates": "store",
+      "cost": "1 workflow run + builds per plan"
+    },
+    {
+      "name": "release.status",
+      "cli": "mobile release status",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "update.plan",
+      "cli": "mobile update plan",
+      "policy": "automatic",
+      "mutates": "none"
+    },
+    {
+      "name": "update.publish",
+      "cli": "mobile update publish",
+      "policy": "staging",
+      "mutates": "cloud"
+    },
+    {
+      "name": "update.rollback",
+      "cli": "mobile update rollback",
+      "policy": "staging",
+      "mutates": "cloud"
+    },
+    {
+      "name": "release.history",
+      "cli": "mobile release history",
+      "policy": "automatic",
+      "mutates": "none"
+    }
+  ]
+}

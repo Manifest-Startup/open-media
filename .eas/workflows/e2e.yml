@@ -1,0 +1,62 @@
+# mobile-infra: deterministic E2E with Maestro on EAS cloud devices.
+# Simulator/APK builds (profile e2e-test) are reused when the fingerprint matches.
+name: E2E
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  fingerprint:
+    type: fingerprint
+    environment: preview
+
+  get_ios:
+    needs: [fingerprint]
+    type: get-build
+    params:
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+      profile: e2e-test
+
+  get_android:
+    needs: [fingerprint]
+    type: get-build
+    params:
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      profile: e2e-test
+
+  build_ios:
+    needs: [get_ios]
+    if: ${{ !needs.get_ios.outputs.build_id }}
+    type: build
+    params:
+      platform: ios
+      profile: e2e-test
+
+  build_android:
+    needs: [get_android]
+    if: ${{ !needs.get_android.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: e2e-test
+
+  maestro_ios:
+    name: Maestro (iOS Simulator)
+    after: [get_ios, build_ios]
+    type: maestro
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id || needs.get_ios.outputs.build_id }}
+      flow_path: ['.maestro']
+      record_screen: true
+      retries: 1
+
+  maestro_android:
+    name: Maestro (Android Emulator)
+    after: [get_android, build_android]
+    type: maestro
+    runs_on: linux-medium-nested-virtualization
+    params:
+      build_id: ${{ needs.build_android.outputs.build_id || needs.get_android.outputs.build_id }}
+      flow_path: ['.maestro']
+      record_screen: true
+      retries: 1
