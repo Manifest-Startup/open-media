@@ -18,11 +18,22 @@ import { apiConfigured, getAPIURL } from '../connectors/mailApiConnector';
 import { optionsToJSON, passkeyBridgeReturn, passkeyBridgeSite, passkeyBridgeURL, readBridgeResponse, type PasskeyCeremony } from '../domain/passkeyBridge';
 import { passkeyRelyingParty, passkeysSwitchedOffError, passwordProblem, weakPasswordMessage } from '../domain/passwordRules';
 import { getSupabaseClient } from './supabase';
+import { useRecoveryCode } from './gatewayAuth';
 
 function client() {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase Auth is not configured for this build.');
   return supabase;
+}
+
+/**
+ * The second step with a saved recovery code, for when the passkey or authenticator app is lost or,
+ * on Android, when passkeys aren't available yet. It works once and turns off the current second
+ * step (the same endpoint as the web gateway); the refreshed session then signs in as usual.
+ */
+export async function completeRecoveryCodeStep(code: string): Promise<void> {
+  if (code.replace(/[^a-z0-9]/gi, '').length !== 16) throw new Error('Enter the full recovery code: four groups of four letters and numbers.');
+  await useRecoveryCode(client(), code);
 }
 
 function friendly(error: { message?: string; code?: string; reasons?: string[] } | null | undefined, fallback: string): Error {
