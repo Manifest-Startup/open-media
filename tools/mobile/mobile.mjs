@@ -873,6 +873,11 @@ var init_cloud = __esm({
         defaultPolicy: "automatic",
         mutates: "none",
         async run(ctx) {
+          if (!ctx.config.tests?.unit) {
+            const pkg = join5(ctx.appRoot, "package.json");
+            const scripts = existsSync5(pkg) ? JSON.parse(readFileSync5(pkg, "utf8")).scripts : void 0;
+            if (!scripts?.test) return { summary: "no unit tests configured (tests.unit or a package.json test script)", status: "unsupported" };
+          }
           const cmd = ctx.config.tests?.unit ?? "npm test --silent";
           const r = await shell(ctx, cmd, 20 * 6e4);
           return { summary: `${cmd}: ${r.exitCode === 0 ? "passed" : "failed"}`, status: r.exitCode === 0 ? "ok" : r.timedOut ? "timeout" : "failed", data: r };
