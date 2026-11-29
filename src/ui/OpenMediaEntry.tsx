@@ -5,12 +5,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 
-import { authenticatorStepFactor, completeAuthenticatorStep, completePasskeyStep, confirmSignUp, forgetPendingPasswordReset, passwordResetWaitingForPasskey, passkeyStepNeeded, passkeysSupportedHere, resetPasswordWithCode, sendPasswordResetCode, signInWithPassword, signUpWithPassword } from '../auth/accountSecurity';
+import { authenticatorStepFactor, completeAuthenticatorStep, completePasskeyStep, completeRecoveryCodeStep, confirmSignUp, forgetPendingPasswordReset, passwordResetWaitingForPasskey, passkeyStepNeeded, passkeysSupportedHere, resetPasswordWithCode, sendPasswordResetCode, signInWithPassword, signUpWithPassword } from '../auth/accountSecurity';
 import { passwordProblem } from '../domain/passwordRules';
 import { completeHandedOffSignIn, completeSignInURL, getSupabaseClient, localAutoSignInAvailable, sendSignInLink, signInEmailHasCode, SignInHandedOff, signOut, verifySignInCode, waitForLocalSignIn } from '../auth/supabase';
 import { getCurrentProfile, OpenMediaProfile, saveCurrentProfile } from '../data/openMediaService';
 import { profileHandleFromPath } from '../domain/profileFields';
-import { gatewayPath, securitySettingsPath } from '../domain/signInGateway';
+import { gatewayPath, normalizeRecoveryCode, securitySettingsPath } from '../domain/signInGateway';
 import { ThemeColors } from '../theme';
 import { useOpenMediaTheme } from '../themeContext';
 import { BrandMark } from './BrandMark';
@@ -417,6 +417,8 @@ function PasskeyStep({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [message, setMessage] = useState('');
   const [totpFactor, setTotpFactor] = useState<string>();
   const [code, setCode] = useState('');
+  const [mode, setMode] = useState<'choose' | 'recovery'>('choose');
+  const [recovery, setRecovery] = useState('');
   useEffect(() => { authenticatorStepFactor().then(setTotpFactor).catch(() => undefined); }, []);
   const supported = passkeysSupportedHere();
   const run = async (action: () => Promise<void>) => {
@@ -427,12 +429,26 @@ function PasskeyStep({ onSignOut }: { onSignOut: () => Promise<void> }) {
   };
   const confirm = () => run(completePasskeyStep);
   const confirmCode = () => run(() => completeAuthenticatorStep(totpFactor!, code));
+  const validRecovery = recovery.length === 19;
+  const confirmRecovery = () => run(() => completeRecoveryCodeStep(recovery));
+  const switchMode = (next: 'choose' | 'recovery') => { setMessage(''); setMode(next); };
+  if (mode === 'recovery') {
+    return <EntryShell><View style={styles.card}><BrandMark /><Text style={styles.hero}>Confirm it’s you</Text>
+      <Text style={styles.copy}>Type one of the recovery codes you saved. It works once, and it turns off your current second step so you can set up a new one.</Text>
+      <Text style={styles.label}>Recovery code</Text>
+      <TextInput accessibilityLabel="Recovery code" autoFocus autoCapitalize="none" autoCorrect={false} autoComplete="one-time-code" maxLength={19} returnKeyType="go" onSubmitEditing={validRecovery && !busy ? confirmRecovery : undefined} value={recovery} onChangeText={(value) => setRecovery(normalizeRecoveryCode(value))} placeholder="abcd-efgh-jkmn-pqrs" placeholderTextColor={colors.textTertiary} style={[styles.input, styles.codeInput]} />
+      <Pressable accessibilityRole="button" disabled={busy || !validRecovery} onPress={confirmRecovery} style={[styles.primary, (busy || !validRecovery) && styles.disabled]}>{busy ? <Loader color={colors.surface} /> : <Text style={styles.primaryText}>Use recovery code</Text>}</Pressable>
+      {message ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{message}</Text> : null}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => switchMode('choose')} style={styles.secondary}><Text style={styles.secondaryText}>Back</Text></Pressable>
+    </View></EntryShell>;
+  }
   return <EntryShell><View style={styles.card}><BrandMark /><Text style={styles.hero}>Confirm it’s you</Text>
-    <Text style={styles.copy}>{totpFactor ? `Your account has a second step. Enter the 6-digit code from your authenticator app${supported ? ', or use your passkey' : ''}.` : supported ? `Your account is protected with a passkey. Use it to ${passwordResetWaitingForPasskey() ? 'save your new password and finish signing in' : 'finish signing in'}: Touch ID, Face ID, Windows Hello, your phone or a security key.` : 'Your account is protected with a passkey. Passkeys in the phone app are coming next; for now, finish signing in at openmedia.site in a browser.'}</Text>
+    <Text style={styles.copy}>{totpFactor ? `Your account has a second step. Enter the 6-digit code from your authenticator app${supported ? ', or use your passkey' : ''}.` : supported ? `Your account is protected with a passkey. Use it to ${passwordResetWaitingForPasskey() ? 'save your new password and finish signing in' : 'finish signing in'}: Touch ID, Face ID, Windows Hello, your phone or a security key.` : 'Your account is protected with a passkey, which this phone can’t use yet. Use one of your recovery codes, or finish signing in at openmedia.site in a browser.'}</Text>
     {totpFactor ? <><Text style={styles.label}>Authenticator code</Text><TextInput accessibilityLabel="Authenticator code" autoComplete="one-time-code" textContentType="oneTimeCode" keyboardType="number-pad" inputMode="numeric" maxLength={6} returnKeyType="go" onSubmitEditing={code.length === 6 && !busy ? confirmCode : undefined} value={code} onChangeText={(value) => setCode(value.replace(/[^\d]/g, ''))} placeholder="123456" placeholderTextColor={colors.textTertiary} style={[styles.input, styles.codeInput]} />
       <Pressable accessibilityRole="button" disabled={busy || code.length !== 6} onPress={confirmCode} style={[styles.primary, (busy || code.length !== 6) && styles.disabled]}>{busy ? <Loader color={colors.surface} /> : <Text style={styles.primaryText}>Confirm</Text>}</Pressable></> : null}
     {supported ? <Pressable accessibilityRole="button" disabled={busy} onPress={confirm} style={[totpFactor ? styles.secondary : styles.primary, busy && styles.disabled]}>{busy && !totpFactor ? <Loader color={colors.surface} /> : <Text style={totpFactor ? styles.secondaryText : styles.primaryText}>Use my passkey</Text>}</Pressable> : null}
     {message ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{message}</Text> : null}
+    <Pressable accessibilityRole="button" disabled={busy} onPress={() => switchMode('recovery')} style={supported || totpFactor ? styles.secondary : styles.primary}><Text style={supported || totpFactor ? styles.secondaryText : styles.primaryText}>Use a recovery code</Text></Pressable>
     <Pressable accessibilityRole="button" disabled={busy} onPress={() => { onSignOut().catch(() => undefined); }} style={styles.secondary}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
   </View></EntryShell>;
 }
