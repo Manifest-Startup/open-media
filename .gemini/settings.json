@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "mobile": {
+      "command": "node",
+      "args": [
+        "tools/mobile/mobile.mjs",
+        "mcp"
+      ]
+    },
+    "expo": {
+      "httpUrl": "https://mcp.expo.dev/mcp"
+    }
+  },
+  "context": {
+    "fileName": [
+      "AGENTS.md"
+    ]
+  }
+}

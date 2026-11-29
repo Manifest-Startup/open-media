@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "mobile": {
+      "command": "node",
+      "args": [
+        "tools/mobile/mobile.mjs",
+        "mcp"
+      ]
+    },
+    "expo": {
+      "url": "https://mcp.expo.dev/mcp"
+    }
+  }
+}

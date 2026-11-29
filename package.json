@@ -80,7 +80,8 @@
     "icons:subset": "python3 scripts/subset-icons.py",
     "packages:test": "node --import tsx --test packages/sdk/src/*.test.ts packages/cli/src/*.test.ts && cd packages/python && python3 -m unittest discover -s tests -t . -q",
     "kg": "python3 scripts/knowledge-graph/kg.py",
-    "kg:build": "python3 scripts/knowledge-graph/build.py"
+    "kg:build": "python3 scripts/knowledge-graph/build.py",
+    "mobile": "node tools/mobile/mobile.mjs"
   },
   "private": true,
   "license": "AGPL-3.0-only",

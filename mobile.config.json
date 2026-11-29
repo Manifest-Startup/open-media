@@ -1,0 +1,55 @@
+{
+  "$schema": "./tools/mobile/schemas/mobile.config.schema.json",
+  "schemaVersion": "1.0",
+  "name": "Open Media",
+  "kind": "expo",
+  "appRoot": ".",
+  "repository": "Manifest-Startup/open-media",
+  "expo": {
+    "owner": "mihirkavishwar",
+    "slug": "convo",
+    "projectId": "2f0016fb-678c-415a-9ed7-dda81c8ecb52"
+  },
+  "ios": {
+    "bundleId": "com.mihirkavi.convo",
+    "ascAppId": "6799836559"
+  },
+  "android": {
+    "package": "com.mihirkavi.convo",
+    "playTrack": "internal"
+  },
+  "environments": {
+    "development": {
+      "easEnvironment": "development",
+      "buildProfile": "development",
+      "distribution": "simulator"
+    },
+    "preview": {
+      "easEnvironment": "preview",
+      "buildProfile": "preview",
+      "updateChannel": "preview",
+      "distribution": "internal"
+    },
+    "staging": {
+      "easEnvironment": "production",
+      "buildProfile": "production",
+      "updateChannel": "staging",
+      "distribution": "testflight"
+    },
+    "production": {
+      "easEnvironment": "production",
+      "buildProfile": "production",
+      "updateChannel": "production",
+      "distribution": "store",
+      "protected": true
+    }
+  },
+  "tests": {
+    "typecheck": "npm run typecheck --silent",
+    "unit": "npm test --silent",
+    "e2eFlows": ".maestro"
+  },
+  "monitoring": {
+    "provider": "app-store-connect"
+  }
+}

@@ -67,3 +67,8 @@ packages/python/*.egg-info/
 
 # Obsidian vault settings (local editor state)
 .obsidian/
+
+# mobile-infra local state and agent output
+.mobile/
+.env.eas-simulator
+agent-output/

@@ -1,0 +1,7 @@
+# mobile-infra (generated; `mobile adapters sync`)
+[mcp_servers.mobile]
+command = "node"
+args = ["tools/mobile/mobile.mjs", "mcp"]
+
+[mcp_servers.expo]
+url = "https://mcp.expo.dev/mcp"

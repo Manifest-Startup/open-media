@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mobile-infra/release-policy.schema.json",
+  "title": "policies/release-policy.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "requiredChecks",
+    "otaRollout"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "requiredChecks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "releaseBranch": {
+      "type": "string"
+    },
+    "productionApproval": {
+      "enum": [
+        "github-environment",
+        "eas-require-approval",
+        "both"
+      ]
+    },
+    "githubEnvironment": {
+      "type": "string"
+    },
+    "otaRollout": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      }
+    },
+    "otaAllowed": {
+      "type": "boolean",
+      "description": "false until expo-updates is installed and a matching build is live in the stores"
+    },
+    "nativeChangeSignals": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Glob-ish path prefixes whose change forces a native release"
+    },
+    "backendPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Repo-relative prefixes; a change here means a backend-coordinated release"
+    },
+    "migrationPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "releaseTagPattern": {
+      "type": "string",
+      "description": "git tag glob marking released commits, default 'v*'"
+    }
+  }
+}

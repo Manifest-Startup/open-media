@@ -1,0 +1,29 @@
+{
+  "$schema": "../tools/mobile/schemas/release-policy.schema.json",
+  "schemaVersion": "1.0",
+  "requiredChecks": [
+    "typecheck",
+    "unit"
+  ],
+  "releaseBranch": "main",
+  "productionApproval": "github-environment",
+  "githubEnvironment": "production",
+  "otaRollout": [
+    5,
+    25,
+    50,
+    100
+  ],
+  "otaAllowed": false,
+  "nativeChangeSignals": [
+    "ios/",
+    "android/",
+    "plugins/",
+    "modules/",
+    "app.json",
+    "app.config.ts",
+    "app.config.js",
+    "eas.json",
+    "package.json"
+  ]
+}

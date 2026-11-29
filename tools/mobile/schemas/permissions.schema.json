@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mobile-infra/permissions.schema.json",
+  "title": "policies/agent-permissions.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "operations"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "operations": {
+      "type": "object",
+      "additionalProperties": { "enum": ["automatic", "budget", "staging", "protected", "restricted", "explicit"] }
+    },
+    "maxRepairAttempts": { "type": "integer", "minimum": 0, "maximum": 10 },
+    "trustedReleaseEnv": { "type": "string", "description": "Env var set only inside the protected release job" }
+  }
+}

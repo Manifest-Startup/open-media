@@ -30,6 +30,7 @@ Each file is under the licence of the most specific entry below that covers it.
   packages/sdk/                          Apache-2.0       packages/sdk/LICENSE
   packages/cli/                          Apache-2.0       packages/cli/LICENSE
   packages/python/                       Apache-2.0       packages/python/LICENSE
+  tools/mobile/ (vendored mobile-infra)  Apache-2.0       tools/mobile/LICENSE
   gemini-extension.json, GEMINI.md,      Apache-2.0       agent-plugin/LICENSE
   glama.json (agent manifests at root)
   docs/ (prose), README.md prose,        CC-BY-4.0        docs/LICENSE.md
