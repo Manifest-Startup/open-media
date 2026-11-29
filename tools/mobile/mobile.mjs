@@ -326,6 +326,8 @@ var init_exec = __esm({
       // JWT
       [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[redacted]"],
       [/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*\s*[=:]\s*)["']?[^\s"']{8,}["']?/g, "$1[redacted]"],
+      // JSON keys in any case, e.g. "agentDeviceRemoteSessionToken": "…" from eas simulator:start
+      [/("[A-Za-z0-9_]*(?:[Tt]oken|TOKEN|[Ss]ecret|SECRET|[Pp]assword|PASSWORD)"\s*:\s*)"[^"]{8,}"/g, '$1"[redacted]"'],
       [/AIza[0-9A-Za-z_-]{30,}/g, "[redacted]"],
       [/\bsk-[A-Za-z0-9_-]{20,}/g, "[redacted]"]
     ];
@@ -453,7 +455,7 @@ var init_device = __esm({
     init_exec();
     init_result();
     init_eas();
-    AGENT_DEVICE_VERSION = "0.21.0";
+    AGENT_DEVICE_VERSION = "0.21.44";
     DEVICE_OPS = {
       list: { agentDevice: "devices", describe: "List available devices", mutates: false },
       start: { agentDevice: "boot", describe: "Boot a device", mutates: true },
@@ -827,7 +829,7 @@ var init_cloud = __esm({
         supportsDryRun: true,
         async run(ctx, p) {
           if (ctx.dryRun) return { summary: `would stop simulator ${String(p.id)}` };
-          const r = await eas(ctx, ["simulator:stop", String(p.id), "--non-interactive"], 6e4);
+          const r = await eas(ctx, ["simulator:stop", "--id", String(p.id), "--non-interactive"], 6e4);
           if (r.code !== 0) throw easError(["simulator:stop"], r);
           return { summary: `stopped simulator ${String(p.id)}` };
         }
