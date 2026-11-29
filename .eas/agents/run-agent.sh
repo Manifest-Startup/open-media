@@ -23,4 +23,8 @@ else
   echo "No agent credential in this environment; skipping agentic QA (deterministic checks still gate releases)." >&2
   exit 3
 fi
-if [ -f agent-output/report.json ]; then node tools/mobile/mobile.mjs test agentic --record agent-output/report.json --json; fi
+if [ ! -f agent-output/report.json ]; then
+  echo "The agent finished without writing agent-output/report.json, so there is no evidence: failing." >&2
+  exit 1
+fi
+node tools/mobile/mobile.mjs test agentic --record agent-output/report.json --json
