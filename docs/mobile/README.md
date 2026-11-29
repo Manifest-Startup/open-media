@@ -17,7 +17,7 @@ Missing sign-in: a person runs `npx eas-cli login` and `gh auth login`. CI uses 
 
 | Environment | Used for | EAS environment | Update channel | Distribution |
 |---|---|---|---|---|
-| development | feature work, agent experiments | development | none | dev client / simulator |
+| development | feature work, agent experiments | development | none | dev client (Expo Simulators cloud or a physical device) |
 | preview | pull requests | preview | `preview`, `pr-<n>` branches | internal builds |
 | staging | release candidates | production | `staging` | TestFlight, Play internal testing |
 | production | customers | production | `production` | App Store, Google Play |
@@ -96,11 +96,11 @@ EAS builds, workflow runs, simulator minutes and agent runs count against `polic
 | `mobile simulator start` | `simulator_start` | budget | cloud | Start an Expo Simulators cloud device (experimental, paid plan) with agent-device control. Always bounded by a max duration. |
 | `mobile simulator inspect` | `simulator_inspect` | automatic | none | Details of a cloud simulator session (or list sessions when no id). |
 | `mobile simulator stop` | `simulator_stop` | automatic | cloud | Stop a cloud simulator session. |
-| `mobile device` | `device` | automatic | local | Device control for tests and agents via agent-device (local) or the active Expo Simulators session (--remote). Ops: list, start, stop, install, launch, screenshot, inspect, tap, type, swipe, scroll, record, logs, reset. |
+| `mobile device` | `device` | automatic | local | Device control for tests and agents through the active Expo Simulators cloud session (--remote is required; local devices are not used). Ops: list, start, stop, install, launch, screenshot, inspect, tap, type, swipe, scroll, record, logs, reset. |
 | `mobile test typecheck` | `test_typecheck` | automatic | none | Run the project's type check. |
 | `mobile test unit` | `test_unit` | automatic | none | Run deterministic unit/component tests (tests.unit in mobile.config.json, default `npm test`). |
 | `mobile test integration` | `test_integration` | automatic | local | Run integration/contract tests (tests.integration in mobile.config.json). |
-| `mobile test e2e` | `test_e2e` | budget | cloud | Maestro E2E. --cloud (default) runs .eas/workflows/e2e.yml on EAS; --local runs maestro against a booted local device with the app installed. |
+| `mobile test e2e` | `test_e2e` | budget | cloud | Maestro E2E on EAS: runs .eas/workflows/e2e.yml on Expo cloud devices. Local runs are refused (no local simulators/emulators). |
 | `mobile test agentic` | `test_agentic` | budget | cloud | Agentic QA. --cloud runs .eas/workflows/agentic-ci.yml (Expo agent runner). --record <file> validates and stores an agent's evidence report (commit, build, device, steps, observations, screenshots, limitations). |
 | `mobile test all` | `test_all` | automatic | local | Run every free local gate: typecheck, unit, integration (when configured). Cloud E2E and agentic runs are separate because they cost money. |
 | `mobile release plan` | `release_plan` | automatic | none | Decide how the changes since the last release must ship: none, preview/staging/production OTA, or native iOS/Android builds, with reasons and required approvals. |
