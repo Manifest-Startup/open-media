@@ -9,6 +9,7 @@
       "convo"
     ],
     "description": "One app for your social world. Message people on Open Media and connect supported accounts without losing identity or provenance.",
+    "githubUrl": "https://github.com/Manifest-Startup/open-media",
     "backgroundColor": "#F7F5F0",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -84,6 +85,6 @@
         "projectId": "2f0016fb-678c-415a-9ed7-dda81c8ecb52"
       }
     },
-    "owner": "mihirkavishwar"
+    "owner": "manifest-startup"
   }
 }
