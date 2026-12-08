@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { appLinkRedirect, cleanGatewaySearch, nextGatewayStep, normalizeRecoveryCode, readGatewayParams, recoveryCodesFile, safeNext, sessionEndpoint } from './signInGateway';
+import { alreadyConnected, appLinkRedirect, cleanGatewaySearch, lastSignInMethodKey, nextGatewayStep, openPasskeyAtOnce, readLastSignInMethod, rememberSignInMethod, normalizeRecoveryCode, readGatewayParams, recoveryCodesFile, safeNext, sessionEndpoint } from './signInGateway';
 
 const challenge = 'ab'.repeat(32);
 
@@ -45,4 +45,38 @@ test('recovery codes are typed loosely and saved as a plain file', () => {
   assert.equal(normalizeRecoveryCode('abcde'), 'abcd-e');
   const file = recoveryCodesFile(['aaaa-bbbb-cccc-dddd', 'eeee-ffff-gggg-hhhh'], 'ana@example.test', new Date('2026-11-16T00:00:00Z'));
   assert.ok(file.includes('Account: ana@example.test') && file.includes('Made: 2026-11-16') && file.includes('eeee-ffff-gggg-hhhh'));
+});
+
+test('the passkey sheet opens by itself only for people whose last sign-in here was a passkey', () => {
+  assert.equal(openPasskeyAtOnce({ lastMethod: 'passkey', passkeysAvailable: true }), true);
+  assert.equal(openPasskeyAtOnce({ lastMethod: 'email', passkeysAvailable: true }), false, 'email people see the page first');
+  assert.equal(openPasskeyAtOnce({ lastMethod: undefined, passkeysAvailable: true }), false, 'new people never get a surprise prompt');
+  assert.equal(openPasskeyAtOnce({ lastMethod: 'passkey', passkeysAvailable: false }), false);
+  assert.equal(openPasskeyAtOnce({ lastMethod: 'passkey', passkeysAvailable: true, error: 'That link expired.' }), false, 'an error is shown, not covered');
+});
+
+test('the last sign-in method is a plain hint that survives broken storage', () => {
+  const values = new Map<string, string>();
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
+  rememberSignInMethod(storage, 'passkey');
+  assert.equal(values.get(lastSignInMethodKey), 'passkey');
+  assert.equal(readLastSignInMethod(storage), 'passkey');
+  values.set(lastSignInMethodKey, '<script>');
+  assert.equal(readLastSignInMethod(storage), undefined, 'anything unexpected is ignored');
+  rememberSignInMethod(storage, undefined);
+  assert.equal(values.has(lastSignInMethodKey), false);
+  const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); }, removeItem: () => { throw new Error('denied'); } };
+  assert.equal(readLastSignInMethod(broken), undefined);
+  assert.doesNotThrow(() => rememberSignInMethod(broken, 'email'));
+  assert.equal(readLastSignInMethod(undefined), undefined);
+});
+
+test('consent is skipped only for the exact app the account already connected', () => {
+  const manifest = 'https://manifeststartup.com/oauth/open-media-client.json';
+  assert.equal(alreadyConnected([{ client_id: 'other' }, { client_id: manifest }], manifest), true);
+  assert.equal(alreadyConnected([{ client_id: 'https://evil.example/oauth/open-media-client.json' }], manifest), false, 'a look-alike app is a different client');
+  assert.equal(alreadyConnected([], manifest), false);
+  assert.equal(alreadyConnected(undefined, manifest), false);
+  assert.equal(alreadyConnected([{ client_id: manifest }], undefined), false, 'no client id from the Worker means ask');
+  assert.equal(alreadyConnected([{ client_id: 42 }], '42'), false);
 });
