@@ -1,4 +1,4 @@
-import { microphoneInUse } from '../ui/messageSounds';
+import { microphoneInUse } from './microphone';
 import { AudioModule, AudioQuality, IOSOutputFormat, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -51,8 +51,13 @@ export async function startDictation(callbacks: DictationCallbacks): Promise<Dic
   if (!(await serverCanTranscribe())) throw new DictationError('Dictation isn’t available right now. Try your keyboard’s mic.');
   const permission = await requestRecordingPermissionsAsync();
   if (!permission.granted) throw new DictationError('Allow the microphone for Open Media in Settings to dictate.');
-  await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
   microphoneInUse(true);
+  try {
+    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+  } catch (error) {
+    microphoneInUse(false);
+    throw error;
+  }
 
   let recorder: Recorder | undefined;
   try {

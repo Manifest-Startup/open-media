@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 
+import { microphoneBusy } from '../data/microphone';
+
 /**
  * The two message tones (ADR 0040's haptics have a sound to match): a soft rising pop when you
  * send and a two-note chime when a message arrives in the chat you have open. They follow the
@@ -21,11 +23,6 @@ let module: Promise<Audio | undefined> | undefined;
 const load = () => (module ??= Platform.OS === 'web' ? Promise.resolve(undefined) : import('expo-audio').catch(() => undefined));
 const players: Partial<Record<Tone, Player>> = {};
 
-/** Dictation holds the audio session for the microphone; tones wait until it's done. */
-let microphoneUsers = 0;
-export function microphoneInUse(inUse: boolean): void {
-  microphoneUsers = Math.max(0, microphoneUsers + (inUse ? 1 : -1));
-}
 
 async function player(tone: Tone): Promise<{ audio: Audio; sound: Player } | undefined> {
   const audio = await load();
@@ -41,10 +38,11 @@ export function preloadMessageTones(): void {
 }
 
 function play(tone: Tone): void {
-  if (microphoneUsers > 0) return;
+  if (microphoneBusy()) return;
   player(tone)
     .then(async (loaded) => {
-      if (!loaded) return;
+      // Dictation may have taken the microphone while the player loaded: never change its session.
+      if (!loaded || microphoneBusy()) return;
       // Ambient: silent with the switch, and the person's music keeps playing.
       await loaded.audio.setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers', allowsRecording: false }).catch(() => undefined);
       loaded.sound.volume = volume[tone];

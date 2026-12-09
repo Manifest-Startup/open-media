@@ -167,6 +167,7 @@ export function OpenMediaMessages({
   const thread = threadFullScreen && selected ? (
       <MessageThread
         key={selected.id}
+        visible={shown}
         conversation={selected}
         blockedUserIds={blockedUserIds}
         onBack={() => setSelectedId(undefined)}
@@ -344,6 +345,7 @@ export function OpenMediaMessages({
           ) : selected ? (
             <MessageThread
               key={selected.id}
+              visible={shown}
               conversation={selected}
               blockedUserIds={blockedUserIds}
               focusOnOpen={selected.id === selectedId}
@@ -515,6 +517,7 @@ const noChannels: Conversation[] = [];
 
 function MessageThread({
   conversation,
+  visible = true,
   blockedUserIds,
   onBack,
   focusOnOpen,
@@ -525,6 +528,8 @@ function MessageThread({
   onReport,
 }: {
   conversation: Conversation;
+  /** False while Messages stays mounted behind another screen: then nothing chimes. */
+  visible?: boolean;
   blockedUserIds: string[];
   onBack?: () => void;
   ask?: { text: string; at: number };
@@ -687,7 +692,7 @@ function MessageThread({
   useEffect(() => {
     const fresh = conversation.messages.filter((message) => message.direction !== "outbound" && !heard.has(message.id));
     fresh.forEach((message) => heard.add(message.id));
-    if (fresh.length && AppState.currentState === "active") {
+    if (fresh.length && visible && AppState.currentState === "active") {
       receivedHaptic();
       messageTones.received();
     }
