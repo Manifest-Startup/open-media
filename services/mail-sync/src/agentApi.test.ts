@@ -28,7 +28,7 @@ test('person timelines name the networks they accept and refuse bad handles', as
 });
 
 test('contacts and linked accounts are account-only and documented', async () => {
-  for (const [method, path] of [['GET', '/v1/me/contacts'], ['PUT', '/v1/me/contacts'], ['DELETE', '/v1/me/contacts/6f1c2a0e-6b1d-4c39-9d7e-2f4b8a1c0d11'], ['PUT', '/v1/me/linked-accounts']]) {
+  for (const [method, path] of [['GET', '/v1/me/people?q=ada'], ['GET', '/v1/me/contacts'], ['PUT', '/v1/me/contacts'], ['DELETE', '/v1/me/contacts/6f1c2a0e-6b1d-4c39-9d7e-2f4b8a1c0d11'], ['PUT', '/v1/me/linked-accounts']]) {
     const response = await handleAgentRequest(new Request(`${origin}${path}`, { method, headers: { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : '[]' }), env);
     assert.equal(response.status, 401, `${method} ${path}`);
   }
