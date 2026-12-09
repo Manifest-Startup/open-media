@@ -24,7 +24,7 @@ export interface NativeConversation {
   kind: string;
   title: string;
   context: AppContext | null;
-  members: { id: string; handle: string | null; display_name: string; avatar_url: string | null }[];
+  members: { id: string; handle: string | null; display_name: string; avatar_url: string | null; verified?: boolean }[];
   last_message: { id: string; body: string; sender_id: string; created_at: string } | null;
   unread_count: number;
   updated_at: string;
@@ -50,6 +50,7 @@ function nativePerson(member: NativeConversation['members'][number]): Person {
     initials: initialsFor(name),
     avatarColor: colorFor(member.id),
     identities: [],
+    ...(member.verified ? { verified: true } : {}),
     ...(member.avatar_url ? { avatarUrls: [member.avatar_url] } : {}),
   };
 }
@@ -115,6 +116,8 @@ export function inboxSummary({ conversation, kind }: InboxEntry) {
     avatar_urls: person?.avatarUrls ?? [],
     group: conversation.participants.length > 1,
     company: conversation.company ?? null,
+    // The blue tick: a person verified with ID, or a mail sender verified by DMARC + BIMI.
+    verified: Boolean(person?.verified || person?.verifiedDomain),
     preview: conversation.preview,
     last_message_at: conversation.lastMessageAt,
     unread_count: conversation.unreadCount,

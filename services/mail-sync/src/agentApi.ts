@@ -158,7 +158,7 @@ export function isAgentPath(pathname: string, method: string): boolean {
 export interface AgentPost {
   id: string;
   network: Source;
-  author: { name: string; handle: string; avatarUrl: string | null };
+  author: { name: string; handle: string; avatarUrl: string | null; verified: boolean };
   title: string | null;
   text: string;
   createdAt: string;
@@ -176,7 +176,7 @@ export function agentPost(post: SocialPost, mode: FeedMode | FeedLens, origin: s
   return {
     id: post.id,
     network,
-    author: { name: post.author.displayName, handle: post.author.handle, avatarUrl: post.author.avatarUrl ?? null },
+    author: { name: post.author.displayName, handle: post.author.handle, avatarUrl: post.author.avatarUrl ?? null, verified: post.author.verified === true },
     title: post.title ?? null,
     text: post.body,
     createdAt: post.createdAt,
@@ -626,7 +626,7 @@ export class Account {
     ]);
     const people = [...new Set(members.map((row) => row.user_id))];
     // Shown names come from the server, so a name someone withheld never reaches an agent.
-    const profiles = people.length ? await this.rpc<{ id: string; handle: string; displayName: string; avatarUrl?: string | null }[]>('open_media_profile_cards', { p_ids: people }) : [];
+    const profiles = people.length ? await this.rpc<{ id: string; handle: string; displayName: string; avatarUrl?: string | null; verified?: boolean }[]>('open_media_profile_cards', { p_ids: people }) : [];
     const byId = new Map((profiles ?? []).map((row) => [row.id, row]));
     const name = (id: string) => byId.get(id)?.displayName || byId.get(id)?.handle || 'Someone';
     // Receipts (ADR 0026): the same rules as the app, including hidden read receipts.
@@ -650,7 +650,7 @@ export class Account {
           kind: conversation.kind,
           title: titleOf(conversation),
           context: conversation.context ?? null,
-          members: members.filter((row) => row.conversation_id === conversation.id).map((row) => ({ id: row.user_id, handle: byId.get(row.user_id)?.handle ?? null, display_name: name(row.user_id), avatar_url: byId.get(row.user_id)?.avatarUrl ?? null })),
+          members: members.filter((row) => row.conversation_id === conversation.id).map((row) => ({ id: row.user_id, handle: byId.get(row.user_id)?.handle ?? null, display_name: name(row.user_id), avatar_url: byId.get(row.user_id)?.avatarUrl ?? null, verified: byId.get(row.user_id)?.verified === true })),
           last_message: last ? { id: last.id, body: last.body, sender_id: last.sender_id, created_at: last.created_at } : null,
           unread_count: unreadIn(conversation.id),
           updated_at: conversation.updated_at,
@@ -2314,7 +2314,7 @@ function baseOpenApi(origin: string) {
       },
       '/v1/me/drafts/{id}/send': { post: { summary: 'Send a draft as it is. The message client_id is the draft id, so a retry lands once.', security: bearer, parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { 201: ok('{ sent, conversationId, message, draftId }'), 400: error, 401: error, 404: error } } },
       '/v1/me/export': { get: { summary: 'Export a readable copy of your data', security: bearer, responses: { 200: ok('Your data'), 401: error } } },
-      '/v1/me/inbox': { get: { summary: 'Your whole inbox, newest first: Open Media chats, bridged chats and email (one conversation per person or company), as the app shows it (ADR 0044)', security: bearer, parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 100 } }], responses: { 200: ok('{ conversations: [{ id, kind: chat|email|bridged, source, title, initials, avatar_color, avatar_urls, group, company, preview, last_message_at, unread_count, context, can_reply }] }'), 401: error } } },
+      '/v1/me/inbox': { get: { summary: 'Your whole inbox, newest first: Open Media chats, bridged chats and email (one conversation per person or company), as the app shows it (ADR 0044)', security: bearer, parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 100 } }], responses: { 200: ok('{ conversations: [{ id, kind: chat|email|bridged, source, title, initials, avatar_color, avatar_urls, group, company, verified, preview, last_message_at, unread_count, context, can_reply }] }'), 401: error } } },
       '/v1/me/inbox/{id}': { get: { summary: 'One inbox conversation laid out for reading: time breaks, runs, subjects when they change, and email bodies as clean text with links', security: bearer, parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: ok('{ conversation, items: [{ kind: time, at } | { kind: message, id, direction, sender_name, sent_at, source, subject, body: [{ text, url? }], plain, attachments, reply_to_message_id, group_start, group_end }] }'), 401: error, 404: error } } },
       '/v1/me/inbox/{id}/messages': { post: { summary: 'Reply in an inbox conversation: a message in a chat, or an email to the right people (reply all in a group), threaded, from the mailbox that received it', security: bearer, parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['body'], properties: { body: { type: 'string', maxLength: 50000 }, reply_to_message_id: { type: 'string' }, client_id: { type: 'string', format: 'uuid' } } } } } }, responses: { 201: ok('Sent'), 400: error, 401: error, 404: error, 409: error } } },
       '/v1/me/inbox/{id}/read': { post: { summary: 'Mark an inbox conversation read everywhere it came from (chat receipts, mailbox read state)', security: bearer, parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: ok('Read'), 401: error, 404: error } } },
@@ -2480,7 +2480,7 @@ function baseOpenApi(origin: string) {
         } },
         AgentPost: { type: 'object', properties: {
           id: { type: 'string' }, network: { type: 'string', enum: [...sources] },
-          author: { type: 'object', properties: { name: { type: 'string' }, handle: { type: 'string' }, avatarUrl: { type: ['string', 'null'] } } },
+          author: { type: 'object', properties: { name: { type: 'string' }, handle: { type: 'string' }, avatarUrl: { type: ['string', 'null'] }, verified: { type: 'boolean', description: 'The blue tick: identity checked with a photo ID' } } },
           title: { type: ['string', 'null'] }, text: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, url: { type: ['string', 'null'], format: 'uri' },
           media: { type: 'array', items: { type: 'object' } }, engagement: { type: ['object', 'null'] },
           why: { type: 'object', properties: { used: { type: 'array', items: { type: 'string' } }, filters: { type: 'array', items: { type: 'string' } }, notUsed: { type: 'array', items: { type: 'string' } } } },

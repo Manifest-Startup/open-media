@@ -11,7 +11,7 @@ const mailRow = (overrides: Record<string, unknown>) => ({
 
 const native = {
   id: '6f1c0a52-8f0b-4f0e-9a51-2b7d3f0f6a11', kind: 'direct', title: 'Ada', context: { app: 'manifest' as const, idea_id: 'i1', title: 'Tidy' },
-  members: [{ id: 'me', handle: 'me', display_name: 'Me', avatar_url: null }, { id: 'ada', handle: 'ada', display_name: 'Ada Lovelace', avatar_url: 'https://a/ada.png' }],
+  members: [{ id: 'me', handle: 'me', display_name: 'Me', avatar_url: null }, { id: 'ada', handle: 'ada', display_name: 'Ada Lovelace', avatar_url: 'https://a/ada.png', verified: true }],
   last_message: { id: 'm2', body: 'See you then', sender_id: 'ada', created_at: '2026-11-17T12:00:00Z' }, unread_count: 1, updated_at: '2026-11-17T12:00:00Z',
 };
 
@@ -21,6 +21,8 @@ test('one inbox: chats and email together, newest first, with no tabs to pick', 
   assert.deepEqual(summaries.map((item) => item.kind), ['chat', 'email'], 'DoorDash mail is one company conversation');
   assert.equal(summaries[0].title, 'Ada Lovelace');
   assert.deepEqual(summaries[0].avatar_urls, ['https://a/ada.png']);
+  assert.equal(summaries[0].verified, true, 'a verified person keeps the blue tick');
+  assert.equal(summaries[1].verified, false);
   assert.deepEqual(summaries[0].context, native.context);
   assert.equal(summaries[1].company, 'doordash.com');
   assert.equal(summaries[1].unread_count, 1);

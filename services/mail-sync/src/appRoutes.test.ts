@@ -40,7 +40,7 @@ test('conversations come in the contract shape, filtered by app, with members, t
     assert.ok(calls.some((call) => call.url.includes('/conversations?') && call.url.includes('source_app=eq.manifest')), 'the database filters by app');
     assert.deepEqual(result.conversations[0], {
       id: conversationId, kind: 'direct', title: 'Ben', context,
-      members: [{ id: me, handle: 'ana', display_name: 'Ana', avatar_url: null }, { id: ben, handle: 'ben', display_name: 'Ben', avatar_url: 'https://img.test/ben.png' }],
+      members: [{ id: me, handle: 'ana', display_name: 'Ana', avatar_url: null, verified: false }, { id: ben, handle: 'ben', display_name: 'Ben', avatar_url: 'https://img.test/ben.png', verified: false }],
       last_message: { id: 'm2', body: 'text m2', sender_id: ben, created_at: '2026-11-15T10:00:00Z' },
       unread_count: 1, updated_at: '2026-11-15T10:00:00Z',
     });
