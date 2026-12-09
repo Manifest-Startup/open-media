@@ -20,6 +20,23 @@ export function lightHaptic(): void {
   load().then((haptics) => haptics?.impactAsync(haptics.ImpactFeedbackStyle.Light)).catch(() => undefined);
 }
 
+/** A message left: a soft, rounded tap (Android's own "confirm"). */
+export function sentHaptic(): void {
+  load().then((haptics) => {
+    if (!haptics) return;
+    return Platform.OS === 'android' ? haptics.performAndroidHapticsAsync(haptics.AndroidHaptics.Confirm) : haptics.impactAsync(haptics.ImpactFeedbackStyle.Soft);
+  }).catch(() => undefined);
+}
+
+/** A message arrived in the chat on screen: the faintest tick, at most once every 1.5 s. */
+let lastReceived = 0;
+export function receivedHaptic(): void {
+  const now = Date.now();
+  if (now - lastReceived < 1500) return;
+  lastReceived = now;
+  selectionHaptic();
+}
+
 /** A firmer tap for a long press that opens something (the tapback bar). */
 export function mediumHaptic(): void {
   load().then((haptics) => haptics?.impactAsync(haptics.ImpactFeedbackStyle.Medium)).catch(() => undefined);

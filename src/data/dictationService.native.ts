@@ -1,3 +1,4 @@
+import { microphoneInUse } from '../ui/messageSounds';
 import { AudioModule, AudioQuality, IOSOutputFormat, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -51,6 +52,7 @@ export async function startDictation(callbacks: DictationCallbacks): Promise<Dic
   const permission = await requestRecordingPermissionsAsync();
   if (!permission.granted) throw new DictationError('Allow the microphone for Open Media in Settings to dictate.');
   await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+  microphoneInUse(true);
 
   let recorder: Recorder | undefined;
   try {
@@ -139,6 +141,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 
 /** Hands the audio session back so videos play normally again. */
 function restoreAudio(): Promise<void> {
+  microphoneInUse(false);
   return setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
 }
 
