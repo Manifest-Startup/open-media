@@ -64,6 +64,8 @@ interface Props {
   onRefresh?: () => Promise<void>;
   /** The conversation on screen has been seen: record it as read (ADR 0026). */
   onRead?: (conversation: Conversation) => void;
+  /** False while the screen is kept mounted behind another one: nothing on it counts as read. */
+  shown?: boolean;
   /** Swiping a row right: marks it read when unread, unread when read. */
   onToggleRead?: (conversation: Conversation) => void;
   onSetBlocked: (personId: string, blocked: boolean) => Promise<void>;
@@ -96,6 +98,7 @@ export function OpenMediaMessages({
   aiAsk,
   onRefresh,
   onRead,
+  shown = true,
   onToggleRead,
   onReact,
   onThreadOpenChange,
@@ -133,10 +136,10 @@ export function OpenMediaMessages({
   const latest = selected?.messages[selected.messages.length - 1];
   useEffect(() => {
     // Also when it was marked unread, even if the newest message is the person's own.
-    if (selected && (latest?.direction === "inbound" || selected.unreadCount > 0)) onRead?.(selected);
-    // Only when the conversation or its latest message changes, not on every render.
+    if (shown && selected && (latest?.direction === "inbound" || selected.unreadCount > 0)) onRead?.(selected);
+    // Only when the conversation or its latest message changes, or the screen comes back into view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id, latest?.id]);
+  }, [selected?.id, latest?.id, shown]);
   const composing = newMessageOpen && messageMode === "open_media";
   const newMessagePanel = (
           <NewMessagePanel

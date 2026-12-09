@@ -217,7 +217,10 @@ export function* linkMatches(text: string): Generator<LinkMatch> {
     if (bare) {
       yield { index: p, whole: bare[0], bareURL: bare[0] };
       p += bare[0].length;
-      runEnd = -1;
+      // A url without ( [ < stays inside the same run of label characters, whose end and
+      // tail are unchanged; rescanning to the end of the line after every url was quadratic
+      // for a long newsletter line full of links.
+      if (/[([<]/.test(bare[0])) runEnd = -1;
       continue;
     }
     // Nothing starts here, and nothing can until the next mark or url, or the next run.

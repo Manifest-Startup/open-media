@@ -62,10 +62,10 @@ function addStartupHints(dist: string, origins: string[]) {
   const hints = [
     ...new Set(origins.map((origin) => new URL(origin).origin)).values(),
   ].map((origin) => `<link rel="preconnect" href="${origin}" crossorigin />`)
-    // Each path part is encoded the way expo-font requests it (`@expo-google-fonts` becomes
-    // `%40expo-google-fonts`); with any other spelling the browser sees two different URLs and
-    // downloads every font twice.
-    .concat(fonts.sort().map((font) => `<link rel="preload" href="${font.split('/').map(encodeURIComponent).join('/')}" as="font" type="font/ttf" crossorigin />`));
+    // Spelled exactly as expo-font's @font-face asks for it (`@expo-google-fonts`, not `%40…`);
+    // with any other spelling the browser sees two different URLs and downloads every font twice.
+    // The Worker serves the `@` spelling directly (services/mail-sync/src/webApp.ts).
+    .concat(fonts.sort().map((font) => `<link rel="preload" href="${font.split('/').map((part) => encodeURIComponent(part).replaceAll('%40', '@')).join('/')}" as="font" type="font/ttf" crossorigin />`));
   const page = join(dist, 'index.html');
   const html = readFileSync(page, 'utf8');
   if (!html.includes('</head>')) throw new Error('index.html has no </head> to add startup hints to.');

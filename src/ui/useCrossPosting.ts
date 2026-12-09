@@ -3,6 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { ApprovalPrompt, NetworkAccount, PublishAvailability, PublishingError, TextRequest } from '../connectors/publishing/types';
 import { loadCrossPostPreferences, publishingConnector, saveCrossPostPreferences } from '../data/crossPostService';
 import { CrossPostPreferences, crossPostNetworks, defaultCrossPostPreferences, defaultDestinations, DestinationId } from '../domain/crossPosting';
+import { whenIdle } from './lazyComponent';
 
 export interface CrossPostNetworkState {
   network: DestinationId;
@@ -54,9 +55,39 @@ function load() {
   return loading;
 }
 
-export function useCrossPosting() {
-  const state = useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => snapshot, () => snapshot);
-  useEffect(() => { load(); }, []);
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+
+// The handles of connected networks, recomputed only when the networks change, so each Feed card
+// re-renders when a connection changes rather than on every busy flag or approval prompt.
+let handlesFrom: CrossPostNetworkState[] | undefined;
+let handles: Partial<Record<DestinationId, string>> = {};
+const connectedHandles = () => {
+  if (handlesFrom !== snapshot.networks) {
+    const next = Object.fromEntries(snapshot.networks.filter((item) => item.account).map((item) => [item.network, item.account!.handle])) as Partial<Record<DestinationId, string>>;
+    if (JSON.stringify(next) !== JSON.stringify(handles)) handles = next;
+    handlesFrom = snapshot.networks;
+  }
+  return handles;
+};
+
+/**
+ * What a Feed card needs: which networks you're connected to, by handle. Checking every network's
+ * connection loads the publishing code and asks each network, so a card waits for the app to be
+ * idle instead of doing it while the Feed first draws (the composer and Settings load it at once).
+ */
+export function useConnectedHandles(): Partial<Record<DestinationId, string>> {
+  const value = useSyncExternalStore(subscribe, connectedHandles, connectedHandles);
+  useEffect(() => (snapshot.loaded ? undefined : whenIdle(() => { load(); })), []);
+  return value;
+}
+
+/** `eager: false` (a closed composer) waits for the app to be idle before checking networks. */
+export function useCrossPosting(eager = true) {
+  const state = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (eager) { load(); return undefined; }
+    return snapshot.loaded ? undefined : whenIdle(() => { load(); });
+  }, [eager]);
 
   const connect = useCallback(async (network: DestinationId) => {
     pendingConnections.get(network)?.abort();
