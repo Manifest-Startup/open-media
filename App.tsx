@@ -1,7 +1,7 @@
 import { InstrumentSerif_400Regular, InstrumentSerif_400Regular_Italic, useFonts } from '@expo-google-fonts/instrument-serif';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { Platform } from 'react-native';
@@ -24,6 +24,8 @@ const signInGatewayPage = Platform.OS === 'web' && typeof window !== 'undefined'
 
 // Keep the launch screen up until the fonts are ready, so text never flashes in a fallback font.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+/** How long the web app waits for the serif before drawing anyway (it is preloaded, so usually it is already there). */
+const webFontWaitMs = 300;
 
 function ThemedApp() {
   const { colors, isDark } = useOpenMediaTheme();
@@ -37,11 +39,20 @@ export default function App() {
   const [loaded, error] = useFonts({
     InstrumentSerif_400Regular, InstrumentSerif_400Regular_Italic,
   });
+  // On the web there is no launch screen to hide behind, so a slow font must never hold the page
+  // blank: after a short wait the app draws with the fallback serif and swaps when the font lands.
+  const [waitedLongEnough, setWaitedLongEnough] = useState(false);
   useEffect(() => {
-    if (loaded || error) SplashScreen.hideAsync().catch(() => undefined);
+    if (Platform.OS !== 'web' || loaded || error) return;
+    const timer = setTimeout(() => setWaitedLongEnough(true), webFontWaitMs);
+    return () => clearTimeout(timer);
   }, [loaded, error]);
+  const ready = loaded || !!error || waitedLongEnough;
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync().catch(() => undefined);
+  }, [ready]);
   // On the web, agents in the person's browser can search and read through WebMCP.
   useEffect(() => registerWebMcpTools(), []);
-  if (!loaded && !error) return null;
+  if (!ready) return null;
   return <AppErrorBoundary><GestureRoot><SafeAreaProvider><OpenMediaThemeProvider><ThemedApp /></OpenMediaThemeProvider></SafeAreaProvider></GestureRoot></AppErrorBoundary>;
 }

@@ -38,7 +38,10 @@ export async function handleWebAppRequest(request: Request, env: WebAppEnv): Pro
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') return undefined;
   if (appFiles.test(url.pathname)) {
-    const file = await env.ASSETS.fetch(request);
+    // expo-font's @font-face asks for `/assets/node_modules/@expo-google-fonts/…`, but the asset
+    // service only answers the `%40` spelling and sends an uncached 307 for `@`. Fetching the
+    // encoded path here saves a round trip (and a repeat download) for every font on every load.
+    const file = await env.ASSETS.fetch(url.pathname.includes('@') ? new Request(new URL(url.pathname.replaceAll('@', '%40') + url.search, url), request) : request);
     if (!file.ok) return file;
     const headers = new Headers(file.headers);
     if (contentHashedFile.test(url.pathname)) headers.set('cache-control', immutable);
