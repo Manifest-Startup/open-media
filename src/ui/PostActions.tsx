@@ -1,6 +1,6 @@
 import Ionicons from './Icon';
 import { useThemedStyles } from './useThemedStyles';
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { createClientId } from '../data/openMediaService';
@@ -27,8 +27,12 @@ const zero: PostEngagement = { replies: 0, reposts: 0, likes: 0, liked: false, r
  * from another network go through the connected account there, or, without one, the icon opens the
  * post on its network. `children` (the post's links) follow the icons.
  */
-export function PostActions({ post, signedIn, children }: { post: SocialPost; signedIn: boolean; children?: ReactNode }) {
-  const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
+/**
+ * Like, reshare and comment state for one post, with the same routing as the icons under a post
+ * (Open Media, web items, other networks through a connected account, or open it there). Clips
+ * use it for their side rail, so both act exactly alike.
+ */
+export function usePostEngagement(post: SocialPost, signedIn: boolean) {
   const native = post.provenance.connectorId === 'open-media';
   const item = useMemo(() => webItemUrl(post), [post]);
   const [engagement, setEngagement] = useState<PostEngagement | undefined>(post.engagement ?? (native || item ? zero : undefined));
@@ -58,9 +62,9 @@ export function PostActions({ post, signedIn, children }: { post: SocialPost; si
     return () => { live = false; };
   }, [native, post.id]);
 
-  if (!engagement) return <View style={styles.actions}>{children}</View>;
-
   const toggle = async (kind: 'like' | 'reshare') => {
+    // One like or reshare at a time: a second request could land out of order and undo the first.
+    if (!engagement || busy) return;
     const route = routes[kind];
     if (route.via === 'open') { Linking.openURL(route.url).catch(() => undefined); return; }
     if (route.via === 'sign-in') { setNotice('Sign in to like, comment, or reshare.'); return; }
@@ -99,6 +103,14 @@ export function PostActions({ post, signedIn, children }: { post: SocialPost; si
     if (route.via === 'open') { Linking.openURL(route.url).catch(() => undefined); return; }
     if (route.via === 'open-media' || route.via === 'web' || route.via === 'network' || route.via === 'read') setCommentsOpen((open) => !open);
   };
+
+  return { engagement, routes, busy, notice, setNotice, commentsOpen, setCommentsOpen, setEngagement, toggle, openComments };
+}
+
+export function PostActions({ post, signedIn, children }: { post: SocialPost; signedIn: boolean; children?: ReactNode }) {
+  const styles = useThemedStyles(createStyles);
+  const { engagement, routes, busy, notice, commentsOpen, setEngagement, toggle, openComments } = usePostEngagement(post, signedIn);
+  if (!engagement) return <View style={styles.actions}>{children}</View>;
 
   return <>
     <View style={styles.actions}>
@@ -144,8 +156,10 @@ function CommentBody({ comment, source, style }: { comment: PostComment; source:
   return <><RichText text={translation.texts[0]} source={source} style={style} /><TranslationNote note={translation.note} /></>;
 }
 
-function Comments({ post, route, signedIn, onCommented, onLoaded }: { post: SocialPost; route: InteractionRoute; signedIn: boolean; onCommented: () => void; /** How many replies the network actually has, when it is more than the post's count said. */ onLoaded?: (count: number) => void }) {
-  const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
+type CommentsInput = { post: SocialPost; route: InteractionRoute; signedIn: boolean; onCommented: () => void; /** How many replies the network actually has, when it is more than the post's count said. */ onLoaded?: (count: number) => void };
+
+/** Loading, listing and sending a post's comments; `Comments` and the Clips sheet draw it differently. */
+export function useComments({ post, route, onCommented, onLoaded }: CommentsInput) {
   // Comments kept in Open Media: on its own posts, and on web feed items by article link.
   const native = route.via === 'open-media' || route.via === 'web';
   const itemUrl = route.via === 'web' ? route.url : undefined;
@@ -191,22 +205,53 @@ function Comments({ post, route, signedIn, onCommented, onLoaded }: { post: Soci
       setSending(false);
     }
   };
+  return { native, listed, comments, error, draft, setDraft, sending, sent, send };
+}
+
+export type CommentsState = ReturnType<typeof useComments>;
+
+/** One comment: who, when, and the text in the reader's language. */
+export const CommentRow = memo(function CommentRow({ comment, post, native }: { comment: PostComment; post: SocialPost; native: boolean }) {
+  const styles = useThemedStyles(createStyles);
+  return <View style={styles.comment}>
+    <Text numberOfLines={1} style={styles.commentMeta}><Text style={styles.commentAuthor}>{comment.author.displayName}</Text> {comment.author.handle} · {formatRelativeTime(comment.createdAt)}{native && comment.network === 'farcaster' ? ' · on Farcaster' : comment.farcasterHash ? ' · also on Farcaster' : ''}</Text>
+    <CommentBody comment={comment} source={comment.network ?? post.provenance.connectorId} style={styles.commentBody} />
+  </View>;
+});
+
+/** Loading and "no comments yet", shown above the list. */
+export function CommentsStatus({ state }: { state: CommentsState }) {
+  const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
+  return <>
+    {state.listed && state.comments === undefined && !state.error ? <Loader color={colors.textSecondary} /> : null}
+    {state.listed && state.comments?.length === 0 ? <Text style={styles.commentMeta}>{state.native ? 'No comments yet.' : 'No replies yet.'}</Text> : null}
+  </>;
+}
+
+/** Notes, errors and the reply box, shown below the list. */
+export function CommentComposer({ state, route, signedIn }: { state: CommentsState; route: InteractionRoute; signedIn: boolean }) {
+  const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
   const placeholder = route.via === 'network' ? `Reply on ${networks[route.network].displayName} as ${route.handle}…` : 'Add a comment…';
-  return <View style={styles.comments}>
-    {listed && comments === undefined && !error ? <Loader color={colors.textSecondary} /> : null}
-    {listed && comments?.length === 0 ? <Text style={styles.commentMeta}>{native ? 'No comments yet.' : 'No replies yet.'}</Text> : null}
-    {comments?.map((comment) => <View key={comment.id} style={styles.comment}>
-      <Text numberOfLines={1} style={styles.commentMeta}><Text style={styles.commentAuthor}>{comment.author.displayName}</Text> {comment.author.handle} · {formatRelativeTime(comment.createdAt)}{native && comment.network === 'farcaster' ? ' · on Farcaster' : comment.farcasterHash ? ' · also on Farcaster' : ''}</Text>
-      <CommentBody comment={comment} source={comment.network ?? post.provenance.connectorId} style={styles.commentBody} />
-    </View>)}
-    {!native && route.via === 'network' ? <Text style={styles.commentMeta}>Other replies are on {networks[route.network].displayName}.</Text> : null}
-    {error ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text> : null}
-    {sent ? <Text accessibilityLiveRegion="polite" style={styles.commentMeta}>{sent}</Text> : null}
+  return <>
+    {!state.native && route.via === 'network' ? <Text style={styles.commentMeta}>Other replies are on {networks[route.network].displayName}.</Text> : null}
+    {state.error ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{state.error}</Text> : null}
+    {state.sent ? <Text accessibilityLiveRegion="polite" style={styles.commentMeta}>{state.sent}</Text> : null}
     {route.via === 'read' ? <Text style={styles.commentMeta}><Text accessibilityRole="link" onPress={() => { Linking.openURL(route.url).catch(() => undefined); }} style={styles.commentAuthor}>Reply on {route.name}</Text>, or connect {route.name} in Settings → Cross-posting to reply here.</Text>
     : signedIn ? <View style={styles.commentField}>
-      <TextInput accessibilityLabel={placeholder.replace('…', '')} value={draft} onChangeText={setDraft} placeholder={placeholder} placeholderTextColor={colors.textTertiary} maxLength={maxCommentLength} editable={!sending} returnKeyType="send" submitBehavior="submit" onSubmitEditing={send} style={styles.commentInput} />
-      {sending ? <Loader color={colors.textSecondary} /> : null}
+      <TextInput accessibilityLabel={placeholder.replace('…', '')} value={state.draft} onChangeText={state.setDraft} placeholder={placeholder} placeholderTextColor={colors.textTertiary} maxLength={maxCommentLength} editable={!state.sending} returnKeyType="send" submitBehavior="submit" onSubmitEditing={state.send} style={styles.commentInput} />
+      {state.sending ? <Loader color={colors.textSecondary} /> : null}
     </View> : <Text style={styles.commentMeta}>Sign in to comment.</Text>}
+  </>;
+}
+
+/** A post's comments under it in the Feed. */
+export function Comments(props: CommentsInput) {
+  const styles = useThemedStyles(createStyles);
+  const state = useComments(props);
+  return <View style={styles.comments}>
+    <CommentsStatus state={state} />
+    {state.comments?.map((comment) => <CommentRow key={comment.id} comment={comment} post={props.post} native={state.native} />)}
+    <CommentComposer state={state} route={props.route} signedIn={props.signedIn} />
   </View>;
 }
 
