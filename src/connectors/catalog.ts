@@ -42,15 +42,15 @@ export const connectorCatalog: ConnectorDescriptor[] = [
   {
     id: 'gmail', displayName: 'Gmail', kind: 'email', authentication: 'oauth2-pkce', status: 'planned',
     capabilities: [
-      { operation: 'read-email', available: false, reason: 'OAuth consent, verification, and Gmail API sync are not implemented.' },
-      { operation: 'send-email', available: false, reason: 'Requires a separately granted send scope.' },
+      { operation: 'read-email', available: false, reason: 'Sign in with Google (Gmail API, read-only) is built and turns on once Google verifies Open Media’s app; Gmail works today with an app password.' },
+      { operation: 'send-email', available: false, reason: 'Sends through the Gmail API (gmail.send) once Google verifies Open Media’s app; SMTP with an app password works today.' },
     ],
   },
   {
     id: 'microsoft-graph', displayName: 'Outlook', kind: 'email', authentication: 'oauth2-pkce', status: 'planned',
     capabilities: [
-      { operation: 'read-email', available: false, reason: 'Microsoft identity and Graph sync are not implemented.' },
-      { operation: 'send-email', available: false, reason: 'Requires separately granted Mail.Send permission.' },
+      { operation: 'read-email', available: false, reason: 'Sign in with Microsoft (Graph, Mail.Read) is built and turns on once Open Media’s Microsoft app is registered and publisher-verified.' },
+      { operation: 'send-email', available: false, reason: 'Sends through Graph (Mail.Send) once Open Media’s Microsoft app is set up.' },
     ],
   },
   // Chat bridges (ADR 0011): availability depends on which bridges the server runs; Settings → Chat networks shows it live.

@@ -86,7 +86,7 @@ export function authorizeURL(network: SocialNetwork, env: SocialOAuthEnv, server
   switch (network) {
     case 'x':
       if (!input.challenge || !/^[A-Za-z0-9_-]{43}$/.test(input.challenge)) throw new UserFacingError('That connect request isn’t valid. Try again.');
-      return `https://x.com/i/oauth2/authorize?${new URLSearchParams({ response_type: 'code', client_id: id, redirect_uri: redirect, scope: 'tweet.read tweet.write users.read like.write offline.access', state: input.state, code_challenge: input.challenge, code_challenge_method: 'S256' })}`;
+      return `https://x.com/i/oauth2/authorize?${new URLSearchParams({ response_type: 'code', client_id: id, redirect_uri: redirect, scope: 'tweet.read tweet.write users.read offline.access', state: input.state, code_challenge: input.challenge, code_challenge_method: 'S256' })}`;
     case 'threads':
       return `https://threads.net/oauth/authorize?${new URLSearchParams({ client_id: id, redirect_uri: redirect, scope: 'threads_basic,threads_content_publish', response_type: 'code', state: input.state })}`;
     case 'linkedin':
@@ -147,7 +147,26 @@ const form = (values: Record<string, string>) => ({ method: 'POST', headers: { '
 const basic = (id: string, secret: string) => `Basic ${btoa(`${id}:${secret}`)}`;
 const expiry = (seconds?: number) => seconds ? Date.now() + seconds * 1000 : undefined;
 
-export async function exchangeCode(network: SocialNetwork, env: SocialOAuthEnv, serverOrigin: string, input: { code: string; verifier?: string }, fetcher: Fetcher = fetch): Promise<SocialSession> {
+/**
+ * A person who manages several Facebook Pages chooses one. The device holds the user token only
+ * while choosing; the chosen Page's own token is what it keeps.
+ */
+export interface FacebookPageChoice { choosePage: { userToken: string; pages: { id: string; name: string }[] } }
+
+async function facebookPages(fetcher: Fetcher, userToken: string) {
+  return (await call<{ data?: { id: string; name: string; access_token: string }[] }>(fetcher, 'facebook', `https://graph.facebook.com/${graphVersion}/me/accounts?${new URLSearchParams({ fields: 'id,name,access_token', limit: '50', access_token: userToken })}`)).body.data ?? [];
+}
+
+const pageSession = (page: { id: string; name: string; access_token: string }): SocialSession => ({ token: page.access_token, accountId: page.id, handle: page.name, profileURL: `https://www.facebook.com/${page.id}` });
+
+/** The session for the Page the person chose from a `FacebookPageChoice`. */
+export async function chooseFacebookPage(userToken: string, pageId: string, fetcher: Fetcher = fetch): Promise<SocialSession> {
+  const page = (await facebookPages(fetcher, userToken)).find((item) => item.id === pageId);
+  if (!page) throw new UserFacingError('That Page isn’t one you manage. Connect Facebook again.');
+  return pageSession(page);
+}
+
+export async function exchangeCode(network: SocialNetwork, env: SocialOAuthEnv, serverOrigin: string, input: { code: string; verifier?: string }, fetcher: Fetcher = fetch): Promise<SocialSession | FacebookPageChoice> {
   const { id, secret } = appCredentials(network, env);
   const redirect = callbackURL(network, serverOrigin);
   switch (network) {
@@ -177,28 +196,114 @@ export async function exchangeCode(network: SocialNetwork, env: SocialOAuthEnv, 
     case 'facebook': {
       const short = (await call<{ access_token: string }>(fetcher, network, `https://graph.facebook.com/${graphVersion}/oauth/access_token?${new URLSearchParams({ client_id: id, client_secret: secret, redirect_uri: redirect, code: input.code })}`)).body;
       const long = (await call<{ access_token: string }>(fetcher, network, `https://graph.facebook.com/${graphVersion}/oauth/access_token?${new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: id, client_secret: secret, fb_exchange_token: short.access_token })}`)).body;
-      // Facebook lets apps post to Pages only, never to personal profiles. Use the first Page the person manages.
-      const pages = (await call<{ data?: { id: string; name: string; access_token: string }[] }>(fetcher, network, `https://graph.facebook.com/${graphVersion}/me/accounts?${new URLSearchParams({ fields: 'id,name,access_token', access_token: long.access_token })}`)).body.data ?? [];
-      const page = pages[0];
-      if (!page) throw new UserFacingError('Facebook lets apps post only to Pages, and this account doesn’t manage one.');
-      return { token: page.access_token, accountId: page.id, handle: page.name, profileURL: `https://www.facebook.com/${page.id}` };
+      // Facebook lets apps post to Pages only, never to personal profiles. One Page: use it; several: the person chooses.
+      const pages = await facebookPages(fetcher, long.access_token);
+      if (!pages.length) throw new UserFacingError('Facebook lets apps post only to Pages, and this account doesn’t manage one.');
+      if (pages.length === 1) return pageSession(pages[0]);
+      return { choosePage: { userToken: long.access_token, pages: pages.map(({ id, name }) => ({ id, name })) } };
     }
   }
 }
 
 /** X tokens last two hours; the device refreshes through here. Other networks' tokens are long-lived. */
 export async function refreshSession(network: SocialNetwork, env: SocialOAuthEnv, session: SocialSession, fetcher: Fetcher = fetch): Promise<SocialSession> {
-  if (!session.refreshToken) throw new UserFacingError(`Your ${names[network]} sign-in ended. Connect ${names[network]} again in Settings → Cross-posting.`);
+  // X and LinkedIn refresh with a refresh token; Threads and Instagram extend the access token itself.
+  if (!session.refreshToken && (network === 'x' || network === 'linkedin')) throw new UserFacingError(`Your ${names[network]} sign-in ended. Connect ${names[network]} again in Settings → Cross-posting.`);
   const { id, secret } = appCredentials(network, env);
   if (network === 'x') {
-    const token = (await call<{ access_token: string; refresh_token?: string; expires_in?: number }>(fetcher, network, 'https://api.x.com/2/oauth2/token', { ...form({ grant_type: 'refresh_token', refresh_token: session.refreshToken, client_id: id }), headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basic(id, secret) } })).body;
+    const token = (await call<{ access_token: string; refresh_token?: string; expires_in?: number }>(fetcher, network, 'https://api.x.com/2/oauth2/token', { ...form({ grant_type: 'refresh_token', refresh_token: session.refreshToken!, client_id: id }), headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basic(id, secret) } })).body;
     return { ...session, token: token.access_token, refreshToken: token.refresh_token ?? session.refreshToken, expiresAt: expiry(token.expires_in) };
   }
   if (network === 'linkedin') {
-    const token = (await call<{ access_token: string; refresh_token?: string; expires_in?: number }>(fetcher, network, 'https://www.linkedin.com/oauth/v2/accessToken', form({ grant_type: 'refresh_token', refresh_token: session.refreshToken, client_id: id, client_secret: secret }))).body;
+    const token = (await call<{ access_token: string; refresh_token?: string; expires_in?: number }>(fetcher, network, 'https://www.linkedin.com/oauth/v2/accessToken', form({ grant_type: 'refresh_token', refresh_token: session.refreshToken!, client_id: id, client_secret: secret }))).body;
     return { ...session, token: token.access_token, refreshToken: token.refresh_token ?? session.refreshToken, expiresAt: expiry(token.expires_in) };
   }
+  // Threads and Instagram tokens last 60 days and can be extended once they are a day old.
+  if (network === 'threads' || network === 'instagram') {
+    const url = network === 'threads'
+      ? `https://graph.threads.net/refresh_access_token?${new URLSearchParams({ grant_type: 'th_refresh_token', access_token: session.token })}`
+      : `https://graph.instagram.com/refresh_access_token?${new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: session.token })}`;
+    const token = (await call<{ access_token: string; expires_in?: number }>(fetcher, network, url)).body;
+    return { ...session, token: token.access_token, expiresAt: expiry(token.expires_in) };
+  }
   return session;
+}
+
+/** Refresh ahead of time: X within a minute of expiry, 60-day tokens in their last week. */
+export function needsRefresh(network: SocialNetwork, session: SocialSession, now = Date.now()): boolean {
+  if (!session.expiresAt) return false;
+  const margin = network === 'threads' || network === 'instagram' ? 7 * 24 * 3600_000 : 60_000;
+  return session.expiresAt < now + margin;
+}
+
+/**
+ * Disconnecting also withdraws Open Media's access on the network where it can: X revokes the
+ * token, Facebook removes the app's permissions. Others are revoked in the network's own settings.
+ */
+export async function revokeSocial(network: SocialNetwork, env: SocialOAuthEnv, session: SocialSession, fetcher: Fetcher = fetch): Promise<boolean> {
+  const found = credentials(network, env);
+  if (!found) return false;
+  if (network === 'x') {
+    const response = await fetcher('https://api.x.com/2/oauth2/revoke', { ...form({ token: session.refreshToken ?? session.token, token_type_hint: session.refreshToken ? 'refresh_token' : 'access_token', client_id: found.id }), headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basic(found.id, found.secret) } }).catch(() => undefined);
+    return Boolean(response?.ok);
+  }
+  if (network === 'facebook') {
+    // A Page token can remove the app from the person who granted it.
+    const response = await fetcher(`https://graph.facebook.com/${graphVersion}/me/permissions?${new URLSearchParams({ access_token: session.token })}`, { method: 'DELETE' }).catch(() => undefined);
+    return Boolean(response?.ok);
+  }
+  return false;
+}
+
+// ---------- Meta data deletion and deauthorization (Threads, Instagram, Facebook) ----------
+
+export type MetaNetwork = 'threads' | 'instagram' | 'facebook';
+export const metaNetworks: MetaNetwork[] = ['threads', 'instagram', 'facebook'];
+
+function base64urlBytes(value: string): Uint8Array<ArrayBuffer> {
+  const normal = value.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(normal + '='.repeat((4 - (normal.length % 4)) % 4)), (char) => char.charCodeAt(0));
+}
+
+/**
+ * Verifies Meta's `signed_request` (HMAC-SHA256 over the payload with the app secret) and returns
+ * its `user_id`. Undefined when the signature, algorithm or payload is wrong.
+ */
+export async function parseSignedRequest(signedRequest: string, appSecret: string): Promise<{ userId: string } | undefined> {
+  const [signature, payload] = signedRequest.split('.');
+  if (!signature || !payload || signedRequest.length > 4096) return undefined;
+  try {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const valid = await crypto.subtle.verify('HMAC', key, base64urlBytes(signature), new TextEncoder().encode(payload));
+    if (!valid) return undefined;
+    const data = JSON.parse(new TextDecoder().decode(base64urlBytes(payload))) as { algorithm?: string; user_id?: unknown };
+    if (data.algorithm?.toUpperCase() !== 'HMAC-SHA256' || (typeof data.user_id !== 'string' && typeof data.user_id !== 'number')) return undefined;
+    return { userId: String(data.user_id) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Meta's data deletion callback. Open Media's server stores nothing from these networks (the
+ * token lives on the person's device), so there is nothing to delete here; the answer is a
+ * confirmation code and a page that says so. The code is derived, not stored.
+ */
+export async function metaDataDeletion(network: MetaNetwork, env: SocialOAuthEnv, serverOrigin: string, signedRequest: string): Promise<{ url: string; confirmation_code: string } | undefined> {
+  const found = credentials(network, env);
+  if (!found) return undefined;
+  const parsed = await parseSignedRequest(signedRequest, found.secret);
+  if (!parsed) return undefined;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${network}:${parsed.userId}`)));
+  const code = `om-${network.slice(0, 2)}-${[...digest.slice(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  return { url: `${serverOrigin}/v1/social/${network}/data-deletion?code=${code}`, confirmation_code: code };
+}
+
+/** The page Meta links people to after a deletion request. */
+export function metaDeletionStatusPage(network: MetaNetwork, code: string | null): string {
+  const name = names[network];
+  const safe = code && /^om-[a-z]{2}-[0-9a-f]{16}$/.test(code) ? code : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${name} data deletion · Open Media</title><style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:560px;margin:12vh auto;padding:0 20px;color:#111}small{color:#666}</style></head><body><h1>${name} data deletion</h1><p><strong>Complete.</strong> Open Media’s servers keep no data from ${name}: your ${name} sign-in is stored only on your own device, and posts you shared to ${name} live on ${name}.</p><p>To remove the sign-in from your device, open Open Media and choose Settings → Cross-posting → ${name} → Disconnect. To delete your Open Media account and everything in it, choose Profile → Delete account.</p>${safe ? `<p><small>Confirmation code: ${safe}</small></p>` : ''}</body></html>`;
 }
 
 export interface SocialPostInput { text: string; videoUrl?: string }
@@ -214,6 +319,13 @@ export async function publishSocial(network: SocialNetwork, session: SocialSessi
     }
     case 'threads': {
       const container = (await call<{ id: string }>(fetcher, network, `https://graph.threads.net/v1.0/me/threads`, form({ media_type: 'TEXT', text, access_token: session.token }))).body;
+      // Threads asks apps to wait until the container is ready before publishing it.
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const status = await call<{ status?: string }>(fetcher, network, `https://graph.threads.net/v1.0/${container.id}?${new URLSearchParams({ fields: 'status', access_token: session.token })}`).then((result) => result.body.status, () => undefined);
+        if (!status || status === 'FINISHED' || status === 'PUBLISHED') break;
+        if (status === 'ERROR' || status === 'EXPIRED') throw new UserFacingError('Threads couldn’t prepare the post. Try again.');
+        await wait(1000);
+      }
       const published = (await call<{ id: string }>(fetcher, network, `https://graph.threads.net/v1.0/me/threads_publish`, form({ creation_id: container.id, access_token: session.token }))).body;
       const permalink = await call<{ permalink?: string }>(fetcher, network, `https://graph.threads.net/v1.0/${published.id}?${new URLSearchParams({ fields: 'permalink', access_token: session.token })}`).then((result) => result.body.permalink, () => undefined);
       return { externalId: published.id, url: permalink };

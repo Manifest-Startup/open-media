@@ -487,8 +487,19 @@ This page describes how Open Media handles data, based on how the app and this A
 When you connect another network in Settings → Cross-posting, Open Media can copy the posts you choose there. You pick the networks for every post in the composer, and nothing is shared automatically or by agents.
 
 - **LinkedIn, X, Threads, Instagram and Facebook Pages**: the network asks you to approve Open Media. It then gives Open Media a sign-in token plus your name and account ID on that network (for LinkedIn: your name and member ID, through LinkedIn's OpenID Connect). These stay on your device, in the Keychain or Keystore on phones and encrypted in your browser on the web, and are tied to your Open Media account. The Open Media server passes your post and token to the network when you share, and stores neither. Posts shared to LinkedIn are public.
-- **Disconnecting**: Disconnect in Settings → Cross-posting removes the token from your device. Signing out or deleting your Open Media account removes every connected network from that device too. To withdraw Open Media's access on the network itself, use that network's settings (on LinkedIn: Settings → Data privacy → Permitted services).
+- **Disconnecting**: Disconnect in Settings → Cross-posting removes the token from your device, and on X and Facebook also withdraws Open Media's access there. Signing out or deleting your Open Media account removes every connected network from that device too. On other networks, withdraw Open Media's access in that network's settings (on LinkedIn: Settings → Data privacy → Permitted services).
+- **Meta data deletion**: Threads, Instagram and Facebook can ask Open Media to delete your data. Open Media's server keeps none from them, so each request is confirmed right away with a code.
 - Open Media never reads your feed, messages or connections on these networks, and never uses their data for ranking or advertising.
+
+## Connected email (Gmail, Outlook and other mailboxes)
+
+When you add a mailbox in Settings → Email & connections, Open Media copies its recent inbox and sent mail to your account so it appears in Messages, and sends the emails you write from there. You can connect with an app password (IMAP or POP and SMTP) or, for Gmail and Outlook, by signing in with your Google or Microsoft account.
+
+- **What Open Media can do**: with Google, read Gmail (gmail.readonly) and send email you write (gmail.send); with Microsoft, read mail (Mail.Read) and send email you write (Mail.Send), plus your address. It can't delete, move, label or change mail at your provider. Read and unread state is kept in Open Media only.
+- **Where it's kept**: mail is stored in your Open Media account, private to you. The sign-in (an OAuth refresh token or app password) is encrypted on Open Media's server and never sent back to any app or shown again.
+- **Who reads it**: only you, and the agents and Open Media AI features you choose to use on your own mail. People at Open Media don't read your mail, except with your permission, for security investigations, or where the law requires it. Mail is never used for advertising, never sold, never used to rank the feed and never used to train AI models.
+- **Disconnecting**: Disconnect in Settings → Email & connections deletes the stored sign-in and every copied email and attachment. For Gmail, Open Media also revokes its access at Google. You can also remove Open Media at [Google](https://myaccount.google.com/permissions) or [Microsoft](https://account.live.com/consent/Manage) (work or school accounts: [My Apps](https://myapps.microsoft.com)).
+- **Google API Services**: Open Media's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
 ## Your controls
 

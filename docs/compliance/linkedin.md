@@ -4,7 +4,7 @@
 |---|---|
 | **Connection** | LinkedIn: sharing a person's own Open Media posts to their LinkedIn feed (posting only; Open Media never reads LinkedIn) |
 | **How it connects** | OAuth 2.0 authorization code flow; scopes `openid profile w_member_social`; Posts API `POST /rest/posts` with `LinkedIn-Version: 202611` and `X-Restli-Protocol-Version: 2.0.0`; member ID and name from `/v2/userinfo` |
-| **Developer app** | "Open Media" in the LinkedIn Developer Portal (linkedin.com/developers/apps), tied to Open Media's LinkedIn Page; products: Share on LinkedIn, Sign In with LinkedIn using OpenID Connect; redirect `https://openmedia.site/v1/social/linkedin/callback` |
+| **Developer app** | "Open Media" in the LinkedIn Developer Portal (linkedin.com/developers/apps), tied to Open Media's LinkedIn Page; products: Share on LinkedIn, Sign In with LinkedIn using OpenID Connect; redirect `https://openmedia.site/v1/social/linkedin/callback`. Note (owner to confirm): `callbackURL` builds the redirect from the API origin the app calls, which in production is `https://api.openmedia.site` (`scripts/build-web-production.ts:20`), so the live LinkedIn app must also list `https://api.openmedia.site/v1/social/linkedin/callback` |
 | **Secrets** | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`: Cloudflare Worker secrets on `convo-mail-sync`, with the source of truth in Infisical (OpenMedia → Production → `/worker`). Optional variable `LINKEDIN_API_VERSION` (YYYYMM). |
 | **Status** | Live since 2026-11-25 (`/v1/social/status` → `"linkedin": true`) |
 | **Last reviewed** | 2026-11-25 by Claude Code for the owner |
@@ -103,3 +103,4 @@ Sources are listed with IDs (S1…) under Sources. All were read on 2026-11-25.
 |---|---|
 | 2026-11-24 | API version 202510, retired on 2026-10-15, replaced with 202611. Hashtags and escaping fixed (open-media #20). |
 | 2026-11-25 | LinkedIn turned on. First review: fixed LI-04, LI-05, LI-07, LI-08 and LI-09. Added length-after-escaping check. Report created. |
+| 2026-12-08 | Added a note (owner to confirm) that the live app must list `https://api.openmedia.site/v1/social/linkedin/callback`, because the redirect uses the API origin. |

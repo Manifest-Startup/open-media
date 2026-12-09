@@ -11,12 +11,13 @@ import { approvalRedirect, createSignedKeyRequest, FarcasterSignerEnv, farcaster
 import { UserFacingError } from './errors.js';
 import { formatCursor, parseCursor } from './mailCursor.js';
 import { markSeenImap, syncImap, testImap } from './imap.js';
+import { accessToken, exchangeMailCode, formatApiCursor, isMailOAuthProvider, mailAppReturnURL, mailAuthorizeURL, mailOAuthHosts, MailOAuthEnv, MailOAuthProvider, mailOAuthStatus, parseApiCursor, parseSecret, revokeMailGrant, sendMailApi, serializeSecret, syncMailApi } from './mailOAuth.js';
 import { findSenderIcon, isIconDomain } from './senderIcons.js';
 import { resolveMailHost } from './networkSafety.js';
 import { handleAgentRequest, isAgentPath } from './agentApi.js';
 import { handlePublicApiRequest, isPublicApiPath } from './publicApi.js';
 import { authenticate, PasskeyStepRequired } from './session.js';
-import { appReturnURL, authorizeURL, exchangeCode, isSocialNetwork, parsePost, parseSession, publishSocial, refreshSession, SocialOAuthEnv, socialStatus } from './socialOAuth.js';
+import { appReturnURL, authorizeURL, chooseFacebookPage, exchangeCode, isSocialNetwork, metaDataDeletion, metaDeletionStatusPage, MetaNetwork, metaNetworks, needsRefresh, parsePost, parseSession, parseSignedRequest, publishSocial, refreshSession, revokeSocial, SocialOAuthEnv, socialStatus } from './socialOAuth.js';
 import { runSearchAssist, SearchAssistEnv } from './searchAssist.js';
 import { AiChatEnv, ownSearchModel, recordSearch } from './aiChat.js';
 import { runTranslate, TranslateEnv } from './translate.js';
@@ -30,7 +31,7 @@ import { describeValidationError } from './validation.js';
 
 export interface Limiter { limit(options: { key: string }): Promise<{ success: boolean }> }
 
-export interface MailEnv extends FarcasterSignerEnv, SocialOAuthEnv, SearchAssistEnv, AiChatEnv, TranslateEnv, BridgesEnv, GifSearchEnv {
+export interface MailEnv extends FarcasterSignerEnv, SocialOAuthEnv, MailOAuthEnv, SearchAssistEnv, AiChatEnv, TranslateEnv, BridgesEnv, GifSearchEnv {
   SUPABASE_URL: string;
   SUPABASE_PUBLISHABLE_KEY: string;
   MAIL_CREDENTIALS_KEY: string;
@@ -44,6 +45,13 @@ export interface MailEnv extends FarcasterSignerEnv, SocialOAuthEnv, SearchAssis
   DICTATION_RATE_LIMITER?: Limiter;
 }
 
+const mailOAuthSchema = z.object({
+  state: z.string().max(80).optional(),
+  challenge: z.string().max(64).optional(),
+  loginHint: z.string().max(320).optional(),
+  code: z.string().min(1).max(4096).optional(),
+  verifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/).optional(),
+});
 const seenSchema = z.object({ messageIds: z.array(z.string().min(1).max(998).refine((value) => !/[\r\n]/.test(value))).min(1).max(100), unseen: z.boolean().optional() });
 const noNewlines = z.string().min(1).max(1024).refine((value) => !/[\r\n]/.test(value), 'Credentials cannot contain line breaks.');
 const schema = z.object({
@@ -132,6 +140,28 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
     if (request.method === 'GET' && url.pathname === '/v1/social/status') return json(200, socialStatus(env), headers);
     const socialCallback = request.method === 'GET' && url.pathname.match(/^\/v1\/social\/([a-z]+)\/callback$/);
     if (socialCallback && isSocialNetwork(socialCallback[1])) return new Response(null, { status: 302, headers: { location: appReturnURL(env, url.origin, url.searchParams), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+    // Meta's required callbacks (Threads, Instagram, Facebook): data deletion and deauthorization.
+    // Called by Meta with a signed_request, never by people; nothing is stored, so they only verify and confirm.
+    const metaCallback = url.pathname.match(/^\/v1\/social\/(threads|instagram|facebook)\/(data-deletion|deauthorize)$/);
+    if (metaCallback && (metaNetworks as string[]).includes(metaCallback[1])) {
+      const network = metaCallback[1] as MetaNetwork;
+      if (request.method === 'GET' && metaCallback[2] === 'data-deletion') {
+        return new Response(metaDeletionStatusPage(network, url.searchParams.get('code')), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+      }
+      if (request.method !== 'POST') return json(405, { error: 'Use POST.' }, headers);
+      const signed = new URLSearchParams(await request.text().catch(() => '')).get('signed_request') ?? '';
+      if (metaCallback[2] === 'data-deletion') {
+        const answer = await metaDataDeletion(network, env, url.origin, signed);
+        return answer ? json(200, answer, headers) : json(400, { error: 'Invalid signed_request.' }, headers);
+      }
+      const secret = network === 'threads' ? env.THREADS_APP_SECRET : network === 'instagram' ? env.INSTAGRAM_APP_SECRET : env.FACEBOOK_APP_SECRET;
+      const valid = secret ? await parseSignedRequest(signed, secret) : undefined;
+      return valid ? json(200, { ok: true }, headers) : json(400, { error: 'Invalid signed_request.' }, headers);
+    }
+    // Gmail and Outlook sign-in (ADR 0047): which are set up, and the redirect back into the app.
+    if (request.method === 'GET' && url.pathname === '/v1/mail-oauth/status') return json(200, mailOAuthStatus(env), headers);
+    const mailCallback = request.method === 'GET' && url.pathname.match(/^\/v1\/mail-oauth\/([a-z]+)\/callback$/);
+    if (mailCallback && isMailOAuthProvider(mailCallback[1])) return new Response(null, { status: 302, headers: { location: mailAppReturnURL(env, url.origin, url.searchParams), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
     // Basic AI search over public posts; no account needed, rate limited per IP.
     if (request.method === 'POST' && url.pathname === '/v1/search/assist') {
       const limiter = env.PUBLIC_API_RATE_LIMITER;
@@ -186,7 +216,7 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
     if (iconMatch) return await senderIconResponse(request, iconMatch[1].toLowerCase(), env);
 
     // Unknown paths are a 404 for everyone, so agents learn a URL is wrong rather than that they need a token.
-    if (!/^\/v1\/(mail-accounts|bridges|cross-posting|social)(\/|$)/.test(url.pathname)) return json(404, { error: 'Not found. Start at /llms.txt or /docs.' }, headers);
+    if (!/^\/v1\/(mail-accounts|mail-oauth|bridges|cross-posting|social)(\/|$)/.test(url.pathname)) return json(404, { error: 'Not found. Start at /llms.txt or /docs.' }, headers);
     const session = await authenticate(request, env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY);
     const repository = new SupabaseRestRepository(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, session.token);
 
@@ -207,12 +237,44 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
       return json(201, { id: account.id, email: account.email, protocol: account.protocol, status: account.status, canSend: Boolean(input.smtp) }, headers);
     }
 
+    // Gmail and Outlook (ADR 0047): consent with PKCE, then the server keeps the encrypted refresh token.
+    const mailOAuth = request.method === 'POST' && url.pathname.match(/^\/v1\/mail-oauth\/([a-z]+)\/(authorize|token)$/);
+    if (mailOAuth && isMailOAuthProvider(mailOAuth[1])) {
+      const provider = mailOAuth[1];
+      if (!await allowed(env.MAIL_CONNECT_RATE_LIMITER, session.userId)) return rateLimited(headers);
+      const body = mailOAuthSchema.parse(await readJSON(request));
+      if (mailOAuth[2] === 'authorize') {
+        return json(200, { url: mailAuthorizeURL(provider, env, url.origin, { state: body.state ?? '', challenge: body.challenge, loginHint: body.loginHint }) }, headers);
+      }
+      if (!body.code || !body.verifier) return json(400, { error: 'That sign-in didn’t finish. Try again.' }, headers);
+      const { email, secret } = await exchangeMailCode(provider, env, url.origin, { code: body.code, verifier: body.verifier });
+      const existing = (await repository.listAccounts(session.userId)).find((account) => account.email.toLowerCase() === email && account.protocol === provider);
+      if (existing) {
+        await repository.updateSecret(existing.id, encryptSecret(serializeSecret(secret), env.MAIL_CREDENTIALS_KEY));
+        return json(200, { ...existing, status: 'connected', canSend: true }, headers);
+      }
+      const account = await repository.saveAccount(session.userId, { email, protocol: provider, host: mailOAuthHosts[provider], port: 443, secure: true, username: email }, encryptSecret(serializeSecret(secret), env.MAIL_CREDENTIALS_KEY));
+      return json(201, { id: account.id, email: account.email, protocol: account.protocol, status: account.status, canSend: true }, headers);
+    }
+
     const syncMatch = request.method === 'POST' && url.pathname.match(/^\/v1\/mail-accounts\/([^/]+)\/sync$/);
     if (syncMatch) {
       // Per mailbox, so several mailboxes and devices following mail live don't crowd each other out.
       if (!await allowed(env.MAIL_SYNC_RATE_LIMITER, `${session.userId}:${syncMatch[1]}`)) return rateLimited(headers);
       const account = await repository.findAccount(session.userId, syncMatch[1]);
       if (!account) return json(404, { error: 'Mailbox not found.' }, headers);
+      if (isMailOAuthProvider(account.protocol)) {
+        // API mailboxes answer at once (no long wait): the app polls them on its usual timer.
+        const provider = account.protocol;
+        const token = await oauthToken(provider, account, repository, env);
+        const synced = await syncMailApi(provider, token, {
+          cursor: parseApiCursor(url.searchParams.get('cursor')),
+          known: async (ids) => new Set((await repository.knownSenders(account.id, ids)).keys()),
+        });
+        if (synced.messages.length) await repository.saveMessages(session.userId, account.id, synced.messages);
+        const summaries = synced.messages.map(({ attachments, ...message }) => ({ ...message, attachmentCount: attachments?.length ?? 0 }));
+        return json(200, { messages: summaries, count: summaries.length, mode: 'sync', cursor: synced.cursor ? formatApiCursor(synced.cursor) : undefined }, headers);
+      }
       const input = await connectionInput({ ...account, password: decryptSecret(account.encryptedSecret, env.MAIL_CREDENTIALS_KEY) }, env);
       const since = parseCursor(url.searchParams.get('cursor'));
       let cursor: string | undefined;
@@ -265,6 +327,15 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
       const mail = sendSchema.parse(await readJSON(request)) as OutgoingMail;
       const account = await repository.findAccount(session.userId, sendMatch[1]);
       if (!account) return json(404, { error: 'Mailbox not found.' }, headers);
+      if (isMailOAuthProvider(account.protocol)) {
+        const messageId = await idempotentMessageId(request.headers.get('idempotency-key'), session.userId, account.id, account.email);
+        if (messageId && (await repository.knownSenders(account.id, [messageId])).has(messageId)) {
+          return json(200, { message: { sourceMessageId: messageId, mailbox: 'Sent', subject: mail.subject, from: account.email, to: [...mail.to, ...(mail.cc ?? [])], text: mail.text }, replayed: true }, headers);
+        }
+        const sent = await sendMailApi(account.protocol, await oauthToken(account.protocol, account, repository, env), account.email, mail, messageId);
+        await repository.saveMessages(session.userId, account.id, [sent]);
+        return json(201, { message: sent }, headers);
+      }
       if (!account.smtp) return json(409, { error: 'Add outgoing mail (SMTP) settings to this mailbox before sending.' }, headers);
       // With an Idempotency-Key the Message-ID is derived from it, so a retried send finds the
       // stored copy and answers with it instead of emailing the person twice.
@@ -291,7 +362,7 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
 
     // Closed networks (ADR 0033). The person's token lives on their device and is sent with each
     // post; nothing here is stored or logged.
-    const social = request.method === 'POST' && url.pathname.match(/^\/v1\/social\/([a-z]+)\/(authorize|token|publish)$/);
+    const social = request.method === 'POST' && url.pathname.match(/^\/v1\/social\/([a-z]+)\/(authorize|token|publish|revoke|page)$/);
     if (social && isSocialNetwork(social[1])) {
       const network = social[1];
       const body = (await readJSON(request)) as Record<string, unknown> | null;
@@ -305,9 +376,21 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
         if (!code) return json(400, { error: 'That sign-in didn’t finish. Try again.' }, headers);
         return json(201, await exchangeCode(network, env, url.origin, { code, verifier: typeof body?.verifier === 'string' ? body.verifier : undefined }), headers);
       }
+      if (social[2] === 'page') {
+        if (network !== 'facebook') return json(404, { error: 'Not found.' }, headers);
+        if (!await allowed(env.MAIL_CONNECT_RATE_LIMITER, session.userId)) return rateLimited(headers);
+        const userToken = typeof body?.userToken === 'string' && body.userToken.length <= 4096 ? body.userToken : '';
+        const pageId = typeof body?.pageId === 'string' && /^\d{1,32}$/.test(body.pageId) ? body.pageId : '';
+        if (!userToken || !pageId) return json(400, { error: 'Choose a Page.' }, headers);
+        return json(201, await chooseFacebookPage(userToken, pageId), headers);
+      }
+      if (social[2] === 'revoke') {
+        if (!await allowed(env.MAIL_CONNECT_RATE_LIMITER, session.userId)) return rateLimited(headers);
+        return json(200, { revoked: await revokeSocial(network, env, parseSession(body?.session)) }, headers);
+      }
       if (!await allowed(env.MAIL_SEND_RATE_LIMITER, session.userId)) return rateLimited(headers);
       let current = parseSession(body?.session);
-      if (current.expiresAt && current.expiresAt < Date.now() + 60_000) current = await refreshSession(network, env, current);
+      if (needsRefresh(network, current)) current = await refreshSession(network, env, current).catch((error) => { if (current.expiresAt! > Date.now()) return current; throw error; });
       const published = await publishSocial(network, current, parsePost(body?.post), fetch, env);
       return json(201, { ...published, session: current }, headers);
     }
@@ -361,6 +444,11 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
 
     const deleteMatch = request.method === 'DELETE' && url.pathname.match(/^\/v1\/mail-accounts\/([^/]+)$/);
     if (deleteMatch) {
+      // Gmail grants are revoked at Google too (best effort); the stored token is deleted with the row.
+      const account = await repository.findAccount(session.userId, deleteMatch[1]);
+      if (account && isMailOAuthProvider(account.protocol)) {
+        await Promise.resolve().then(() => revokeMailGrant(account.protocol as MailOAuthProvider, parseSecret(decryptSecret(account.encryptedSecret, env.MAIL_CREDENTIALS_KEY)))).catch(() => false);
+      }
       const deleted = await repository.deleteAccount(session.userId, deleteMatch[1]);
       return deleted ? json(200, { deleted: true }, headers) : json(404, { error: 'Mailbox not found.' }, headers);
     }
@@ -375,6 +463,14 @@ export async function handleMailRequest(request: Request, env: MailEnv): Promise
     console.error(JSON.stringify({ event: 'mail_request_failed', method: request.method, path, status, errorType: error instanceof Error ? error.name : 'UnknownError' }));
     return json(status, { error: message }, headers);
   }
+}
+
+/** An access token for an API mailbox, storing the rotated refresh token when the provider sends one. */
+async function oauthToken(provider: MailOAuthProvider, account: { id: string; encryptedSecret: string }, repository: SupabaseRestRepository, env: MailEnv): Promise<string> {
+  const current = parseSecret(decryptSecret(account.encryptedSecret, env.MAIL_CREDENTIALS_KEY));
+  const { token, secret, changed } = await accessToken(provider, env, current);
+  if (changed) await repository.updateSecret(account.id, encryptSecret(serializeSecret(secret), env.MAIL_CREDENTIALS_KEY));
+  return token;
 }
 
 async function allowed(limiter: Limiter, userId: string): Promise<boolean> {

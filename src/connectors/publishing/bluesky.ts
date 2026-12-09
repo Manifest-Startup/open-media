@@ -1,4 +1,4 @@
-import { deviceSecretStorage } from '../../auth/supabase';
+import { networkSecretStorage as deviceSecretStorage } from '../../auth/networkSecretStorage';
 import { blueskyFacets, parseBlueskyUri } from '../../domain/openNetworkPosts';
 import { NetworkAccount, PublishingConnector, PublishingError } from './types';
 

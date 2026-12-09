@@ -1,4 +1,4 @@
-export type MailProtocol = 'imap' | 'pop3';
+export type MailProtocol = 'imap' | 'pop3' | 'gmail' | 'outlook';
 
 /** `tls` is implicit TLS (usually port 465); `starttls` upgrades a plain connection (usually 587). */
 export type SmtpSecurity = 'tls' | 'starttls';

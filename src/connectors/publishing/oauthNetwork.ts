@@ -16,7 +16,7 @@ import { NetworkAccount, PublishAvailability, PublishingConnector, PublishingErr
 interface StoredSession { token: string; refreshToken?: string; expiresAt?: number; accountId: string; handle: string; profileURL?: string; /** The Open Media user who connected it; no one else may use it. */ owner?: string }
 
 const what: Record<OAuthNetworkId, string> = {
-  x: 'Open Media can post and like for you. It can’t read your DMs or change your account.',
+  x: 'Open Media can publish the posts you choose to X. It can’t read your DMs, like, follow or change your account. Disconnect any time in Settings → Cross-posting.',
   threads: 'Open Media can publish threads for you. It can’t read your messages or change your account.',
   linkedin: 'Open Media can share the posts you choose to your LinkedIn, publicly. LinkedIn gives Open Media your name and member ID, which stay on this device with the sign-in. Open Media can’t read your messages, connections or feed. Disconnect any time in Settings → Cross-posting.',
   instagram: 'Open Media can publish Reels to your professional account. It can’t read your DMs.',
@@ -24,11 +24,11 @@ const what: Record<OAuthNetworkId, string> = {
 };
 
 const revoke: Record<OAuthNetworkId, string> = {
-  x: 'To revoke Open Media on X too, remove it under Settings → Security and account access → Apps and sessions.',
+  x: 'Disconnecting also revokes Open Media’s access on X. You can check under Settings → Security and account access → Apps and sessions.',
   threads: 'To revoke Open Media on Threads too, remove it under Settings → Account → Website permissions.',
   linkedin: 'To revoke Open Media on LinkedIn too, remove it under Settings → Data privacy → Permitted services.',
   instagram: 'To revoke Open Media on Instagram too, remove it under Settings → Website permissions → Apps and websites.',
-  facebook: 'To revoke Open Media on Facebook too, remove it under Settings → Business integrations.',
+  facebook: 'Disconnecting also removes Open Media’s permissions on Facebook. You can check under Settings → Business integrations.',
 };
 
 function apiURL() {
@@ -89,7 +89,7 @@ export function oauthPublisher(id: OAuthNetworkId): PublishingConnector {
       return stored ? toAccount(stored) : undefined;
     },
 
-    async connect({ showApproval, signal }) {
+    async connect({ showApproval, requestText, signal }) {
       const state = `omc_${hex(getRandomValues(new Uint8Array(16)))}_${Platform.OS === 'web' ? 'w' : 'n'}`;
       const verifier = base64url(getRandomValues(new Uint8Array(32)));
       const { url } = await server<{ url: string }>(`/v1/social/${id}/authorize`, { state, challenge: base64url(sha256(new TextEncoder().encode(verifier))) });
@@ -98,12 +98,27 @@ export function oauthPublisher(id: OAuthNetworkId): PublishingConnector {
       if (!code) throw new PublishingError(redirect.searchParams.get('error') === 'access_denied' ? `You chose not to connect ${name}.` : `${name} didn’t finish signing in. Try again.`);
       const owner = await currentUserId();
       if (!owner) throw new PublishingError('Sign in to Open Media first.');
-      const session = { ...await server<StoredSession>(`/v1/social/${id}/token`, { code, verifier }), owner };
+      let result = await server<StoredSession | { choosePage: { userToken: string; pages: { id: string; name: string }[] } }>(`/v1/social/${id}/token`, { code, verifier });
+      // Facebook: someone who manages several Pages picks the one to post to. Only that Page's token is kept.
+      if ('choosePage' in result) {
+        const { userToken, pages } = result.choosePage;
+        const typed = (await requestText({ title: 'Which Facebook Page?', message: `Open Media will post to one Page. Type its number or name:\n${pages.map((page, index) => `${index + 1}. ${page.name}`).join('\n')}`, placeholder: '1' })).trim();
+        const page = pages[Number(typed) - 1] ?? pages.find((item) => item.name.toLowerCase() === typed.toLowerCase());
+        if (!page) throw new PublishingError('Choose one of your Pages by its number. Try connecting again.');
+        result = await server<StoredSession>(`/v1/social/${id}/page`, { userToken, pageId: page.id });
+      }
+      const session = { ...(result as StoredSession), owner };
       await networkSecretStorage().setItem(storageKey, JSON.stringify(session));
       return toAccount(session);
     },
 
     async disconnect() {
+      // Withdraw Open Media's access on the network too where it allows that (X, Facebook); best effort.
+      const stored = await load();
+      if (stored) {
+        const { owner: _owner, ...session } = stored;
+        await server(`/v1/social/${id}/revoke`, { session }).catch(() => undefined);
+      }
       await networkSecretStorage().removeItem(storageKey);
     },
 

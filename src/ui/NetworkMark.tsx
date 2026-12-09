@@ -16,8 +16,8 @@ const glyphs: Record<string, React.ComponentProps<typeof Ionicons>['name']> = {
   mastodon: 'logo-mastodon', x: 'logo-x', twitter: 'logo-x', threads: 'logo-threads', instagram: 'logo-instagram',
   linkedin: 'logo-linkedin', 'linkedin-official': 'logo-linkedin', facebook: 'logo-facebook', messenger: 'logo-facebook',
   whatsapp: 'logo-whatsapp', discord: 'logo-discord', slack: 'logo-slack', tiktok: 'logo-tiktok', snapchat: 'logo-snapchat',
-  youtube: 'logo-youtube', reddit: 'logo-reddit', rss: 'logo-rss', 'mail-import': 'mail-outline', gmail: 'logo-google',
-  'microsoft-graph': 'logo-microsoft', gvoice: 'call-outline', gmessages: 'chatbubbles-outline', 'open-media': 'ellipse',
+  youtube: 'logo-youtube', reddit: 'logo-reddit', rss: 'logo-rss', 'mail-import': 'mail-outline', gmail: 'mail-outline',
+  'microsoft-graph': 'mail-outline', gvoice: 'call-outline', gmessages: 'chatbubbles-outline', 'open-media': 'ellipse',
   matrix: 'git-network-outline', 'ai-chat': 'sparkles-outline',
 };
 

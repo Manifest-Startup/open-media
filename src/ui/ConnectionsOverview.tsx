@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useThemedStyles } from './useThemedStyles';
 import { StyleSheet, View } from 'react-native';
 
 import { connectorCatalog } from '../connectors/catalog';
+import { mailOAuthAvailability, MailOAuthProvider } from '../connectors/mailApiConnector';
 import { ConnectorDescriptor } from '../connectors/types';
 import { chatNetworks, unreachableChatNetworks } from '../domain/chatNetworks';
 import { crossPostNetworks, destinationNames } from '../domain/crossPosting';
@@ -22,6 +23,13 @@ type Tile = { id: string; name: string; state: 'connected' | 'ready' | 'soon' | 
 export function ConnectionsOverview() {
   const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
   const crossPosting = useCrossPosting();
+  // Gmail and Outlook sign-in turn on when the server's Google and Microsoft apps are set up (ADR 0047).
+  const [mailSignIn, setMailSignIn] = useState<Partial<Record<MailOAuthProvider, boolean>>>({});
+  useEffect(() => {
+    let active = true;
+    mailOAuthAvailability().then((status) => { if (active) setMailSignIn((current) => (current.gmail === status.gmail && current.outlook === status.outlook ? current : status)); });
+    return () => { active = false; };
+  }, []);
   const byId = new Map<string, CrossPostNetworkState>(crossPosting.networks.map((item) => [item.network, item]));
   const catalog = new Map<string, ConnectorDescriptor>(connectorCatalog.map((connector) => [connector.id, connector]));
 
@@ -38,14 +46,15 @@ export function ConnectionsOverview() {
   ];
   const email: Tile[] = ['mail-import', 'gmail', 'microsoft-graph'].map((id): Tile => {
     const connector = catalog.get(id);
-    return { id, name: id === 'mail-import' ? 'Any email' : connector?.displayName ?? id, state: connector?.status === 'available' ? 'ready' : 'soon' };
+    const signIn = id === 'gmail' ? mailSignIn.gmail : id === 'microsoft-graph' ? mailSignIn.outlook : false;
+    return { id, name: id === 'mail-import' ? 'Any email' : connector?.displayName ?? id, state: connector?.status === 'available' || signIn ? 'ready' : 'soon' };
   });
 
   const count = (tiles: Tile[], ...states: Tile['state'][]) => tiles.filter((tile) => states.includes(tile.state)).length;
   const groups = [
     { title: 'Social networks', tiles: social, note: 'Bluesky, Mastodon, Nostr, Farcaster, Lens, Hive and DeSo are in your Feed now. Faded networks turn on for posting as each approves Open Media’s app; YouTube, TikTok and Snapchat don’t offer what Open Media needs.' },
     { title: 'Chat apps', tiles: chats, note: count(chats, 'ready') ? `${count(chats, 'ready')} chat apps can join Messages now through opt-in bridges.` : `${chatNetworks.length} chat apps join Messages through opt-in bridges once Open Media’s bridge server is running. iMessage and Google Chat can’t be reached.` },
-    { title: 'Email', tiles: email, note: 'Any IMAP or POP mailbox works today. Gmail and Outlook sign-in come next.' },
+    { title: 'Email', tiles: email, note: mailSignIn.gmail && mailSignIn.outlook ? 'Sign in with Google or Microsoft, or connect any IMAP or POP mailbox with an app password.' : 'Any IMAP or POP mailbox works today, Gmail and Outlook included with an app password. One-tap Google and Microsoft sign-in turns on as each approves Open Media’s app.' },
   ];
 
   return <View style={styles.wrap}>
