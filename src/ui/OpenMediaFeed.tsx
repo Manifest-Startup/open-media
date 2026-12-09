@@ -163,7 +163,8 @@ export function FeedView({ lens, lenses, onLensChange, lensContext, posts, loadi
     {!error && unreachable.length ? <View style={styles.sourceNotice}><Text accessibilityLiveRegion="polite" style={styles.sourceNoticeText}>{unreachable.map((item) => sourceName(item.id)).join(', ')} {unreachable.length === 1 ? 'isn’t' : 'aren’t'} loading right now. Everything else is up to date.</Text><Pressable accessibilityRole="button" onPress={retry} style={styles.sourceNoticeButton}><Text style={styles.statusButtonText}>Retry</Text></Pressable></View> : null}
     </>}
     ListFooterComponent={<>
-    {loading || loadingMore ? <View style={styles.status}><Loader color={colors.text} /></View> : null}
+    {/* A refresh behind posts already on screen (saved from last time, or live) shows no spinner. */}
+    {(loading && !ordered.length) || loadingMore ? <View style={styles.status}><Loader color={colors.text} /></View> : null}
     {!loading && error ? <View style={styles.status}><Text accessibilityLiveRegion="assertive" style={styles.statusText}>{error}</Text><Pressable accessibilityRole="button" onPress={retry} style={styles.statusButton}><Text style={styles.statusButtonText}>Try again</Text></Pressable></View> : null}
     {!loading && !loadingMore && !error && !ordered.length ? <View style={styles.status}><Ionicons name="newspaper-outline" size={26} color={colors.textSecondary} /><Text style={styles.emptyTitle}>{posts.length ? `Nothing here fits ${lens.name}` : 'No public posts yet'}</Text><Text style={styles.statusText}>{posts.length ? `${lens.name} keeps only posts that match its rules. Choose Relevant or Raw to see everything, or older posts may fit.` : viewer ? 'Be the first to share something.' : 'Sign in to share the first one.'}</Text></View> : null}
     {canLoadMore ? <Pressable accessibilityRole="button" onPress={onLoadMore} style={[styles.statusButton, styles.loadMore]}><Text style={styles.statusButtonText}>Load older posts</Text></Pressable> : null}
@@ -197,7 +198,7 @@ function Composer({ viewer, open, onOpenChange, onPublished }: { viewer: FeedVie
   // One client ID per draft keeps retries idempotent on the server and on every network.
   const clientId = useRef(createClientId());
   const input = useRef<TextInput>(null);
-  const crossPosting = useCrossPosting();
+  const crossPosting = useCrossPosting(open);
   // Destinations follow the defaults (every connected network) until changed for this post.
   const [override, setOverride] = useState<DestinationId[]>();
   const destinations = (override ?? crossPosting.defaults).filter((network) => crossPosting.connected.includes(network));

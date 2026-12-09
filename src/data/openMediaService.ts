@@ -219,6 +219,9 @@ export async function sendOpenMediaMessage(
   if (error) throw error;
 }
 
+/** How many of the newest messages across all chats the conversation list loads (the API's row cap). */
+const conversationMessageLimit = 1000;
+
 export async function loadOpenMediaConversations(
   currentUserId: string,
 ): Promise<Conversation[]> {
@@ -235,19 +238,30 @@ export async function loadOpenMediaConversations(
 
   // Everything below depends only on the conversation ids, so it is asked for in one round trip
   // instead of one request after another (this list reloads on every new message and reaction).
-  const [conversationResult, membersResult, messagesResult, receiptResult, reactionResult, markedResult] = await Promise.all([
-    loadConversationRows(client, conversationIds),
+  // The members' profile cards follow the member list straight away, alongside the other requests.
+  const membersRequest = Promise.resolve(
     client
       .from("conversation_members")
       .select("conversation_id, user_id")
       .in("conversation_id", conversationIds),
+  );
+  const profilesRequest = membersRequest.then(async ({ data }) => {
+    const ids = [...new Set(((data ?? []) as MembershipRow[]).map((row) => row.user_id))];
+    return ids.length ? await client.rpc("open_media_profile_cards", { p_ids: ids }) : { data: [], error: null };
+  });
+  const [conversationResult, membersResult, newestMessages, receiptResult, reactionResult, markedResult, profileResult] = await Promise.all([
+    loadConversationRows(client, conversationIds),
+    membersRequest,
+    // The newest messages across your chats. The API returns at most 1000 rows, so asking oldest
+    // first dropped the newest messages of a busy account. Newest first keeps what matters on screen.
     client
       .from("messages")
       .select(
         "id, conversation_id, sender_id, client_id, body, transport, created_at, reply_to_message_id",
       )
       .in("conversation_id", conversationIds)
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: false })
+      .limit(conversationMessageLimit),
     // Receipts (ADR 0026): everyone's delivery and read times the caller may see.
     client.rpc("open_media_conversation_receipts", { p_conversation_ids: conversationIds }),
     // Reactions (tapbacks). Older servers have no table yet: messages simply show none.
@@ -258,10 +272,12 @@ export async function loadOpenMediaConversations(
       .order("created_at", { ascending: true }),
     // Conversations the person marked unread themselves count as unread until opened. Older servers lack it.
     client.rpc("open_media_marked_unread"),
+    profilesRequest,
   ]);
   if (conversationResult.error) throw conversationResult.error;
   if (membersResult.error) throw membersResult.error;
-  if (messagesResult.error) throw messagesResult.error;
+  if (newestMessages.error) throw newestMessages.error;
+  const messagesResult = { data: [...((newestMessages.data ?? []) as MessageRow[])].reverse() };
   // Loading the conversations is itself delivery, so it is recorded once this list arrives.
   client.rpc("open_media_mark_delivered").then(() => undefined, () => undefined);
   const reactionsByMessage = new Map<string, MessageReaction[]>();
@@ -276,10 +292,7 @@ export async function loadOpenMediaConversations(
   const markedUnread = new Set(((markedResult.data ?? []) as string[]).map(String));
 
   const rows = (membersResult.data ?? []) as MembershipRow[];
-  const userIds = [...new Set(rows.map((row) => row.user_id))];
-  const { data: profileData, error: profileError } = userIds.length
-    ? await client.rpc("open_media_profile_cards", { p_ids: userIds })
-    : { data: [], error: null };
+  const { data: profileData, error: profileError } = profileResult;
   if (profileError) throw profileError;
   const profiles = new Map(
     ((profileData ?? []) as ProfileCard[]).map((card) => [card.id, card]),

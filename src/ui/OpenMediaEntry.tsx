@@ -9,6 +9,7 @@ import { authenticatorStepFactor, completeAuthenticatorStep, completePasskeyStep
 import { passwordProblem } from '../domain/passwordRules';
 import { completeHandedOffSignIn, completeSignInURL, getSupabaseClient, localAutoSignInAvailable, sendSignInLink, signInEmailHasCode, SignInHandedOff, signOut, verifySignInCode, waitForLocalSignIn } from '../auth/supabase';
 import { getCurrentProfile, OpenMediaProfile, saveCurrentProfile } from '../data/openMediaService';
+import { clearLaunchCache, readLaunchCache, writeLaunchCache } from '../data/launchCache';
 import { profileHandleFromPath } from '../domain/profileFields';
 import { gatewayPath, normalizeRecoveryCode, securitySettingsPath } from '../domain/signInGateway';
 import { ThemeColors } from '../theme';
@@ -65,26 +66,39 @@ export function OpenMediaEntry() {
         return;
       }
       const currentRequest = ++request;
+      // Signed out (here, elsewhere, or the account was deleted): erase what was saved for a fast launch.
+      if (!nextSession && loadedUserId.current) clearLaunchCache().catch(() => undefined);
       loadedUserId.current = nextSession?.user.id;
-      setLoading(true);
+      // Opening again as the same person: draw the app from the profile saved last time, and
+      // check the passkey step and the profile in the background (src/data/launchCache.ts).
+      const saved = nextSession && !passkeyPending.current ? await readLaunchCache<OpenMediaProfile>(profileCacheKey(nextSession.user.id)) : undefined;
+      if (!active || currentRequest !== request) return;
+      setLoading(!saved);
       setLoadFailed(false);
       setError('');
       setSession(nextSession ?? undefined);
-      setProfile(undefined);
+      setProfile(saved);
       if (!nextSession) { passkeyPending.current = false; setPasskeyNeeded(false); }
       try {
         if (nextSession) {
-          // The database refuses this session until the passkey step (ADR 0034), so ask for it first.
+          // The database refuses this session until the passkey step (ADR 0034), so ask for it
+          // first; the profile request starts alongside it rather than after it.
+          const profileRequest = getCurrentProfile(nextSession);
+          profileRequest.catch(() => undefined);
           const needsPasskey = await passkeyStepNeeded();
           if (!active || currentRequest !== request) return;
           passkeyPending.current = needsPasskey;
           setPasskeyNeeded(needsPasskey);
           if (needsPasskey) return;
-          const nextProfile = await getCurrentProfile(nextSession);
-          if (active && currentRequest === request) setProfile(nextProfile);
+          const nextProfile = await profileRequest;
+          if (active && currentRequest === request) {
+            setProfile(nextProfile);
+            if (nextProfile) writeLaunchCache(profileCacheKey(nextSession.user.id), nextProfile);
+          }
         }
       } catch (reason) {
-        if (active && currentRequest === request) {
+        // With a saved profile on screen, a failed check (say, offline) keeps the app open.
+        if (active && currentRequest === request && !saved) {
           loadedUserId.current = undefined;
           setError(messageFor(reason));
           setLoadFailed(true);
@@ -128,8 +142,11 @@ export function OpenMediaEntry() {
   if (session && passkeyNeeded) return <PasskeyStep onSignOut={async () => { forgetPendingPasswordReset(); await signOut(); passkeyPending.current = false; setPasskeyNeeded(false); setSession(undefined); }} />;
   if (!session) return <SignInScreen error={error} onError={setError} onBack={() => setSigningIn(false)} onMatrixDemo={matrixAvailable ? () => setMatrixDemo(true) : undefined} />;
   if (!profile) return <ProfileSetup session={session} error={error} onError={setError} onComplete={(nextProfile) => { loadedUserId.current = session.user.id; setProfile(nextProfile); }} onSignOut={async () => { await signOut(); setSession(undefined); }} />;
-  return <OpenMediaApp currentUserId={session.user.id} profile={profile} onSignOut={async () => { await signOut(); setSession(undefined); setProfile(undefined); }} onAccountDeleted={() => { setSession(undefined); setProfile(undefined); }} onProfileChange={setProfile} />;
+  return <OpenMediaApp currentUserId={session.user.id} profile={profile} onSignOut={async () => { await signOut(); setSession(undefined); setProfile(undefined); }} onAccountDeleted={() => { setSession(undefined); setProfile(undefined); }} onProfileChange={(nextProfile) => { setProfile(nextProfile); writeLaunchCache(profileCacheKey(session.user.id), nextProfile); }} />;
 }
+
+/** Where the signed-in person's profile is saved for the next launch. */
+const profileCacheKey = (userId: string) => `profile.${userId}`;
 
 const publicPages: PublicPage[] = ['landing', 'feed', 'clips', 'mission', 'developers'];
 

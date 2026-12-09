@@ -4,6 +4,7 @@ import { AppState, Platform } from 'react-native';
 import { FeedKind, networkConnectors } from '../connectors/networkFeeds';
 import { NetworkId } from '../domain/networkPosts';
 import { SocialPost } from '../domain/posts';
+import { peekLaunchCache, writeLaunchCache } from '../data/launchCache';
 import { loadWebFeedItems, onWebFeedsChanged } from '../data/webFeedService';
 import { usePublicFeed } from './usePublicFeed';
 
@@ -18,7 +19,10 @@ export const liveUpdateIntervalMs = 20_000;
 /** Web feeds change slowly and the Worker reads each one at most every 30 minutes; checking every 5 is plenty. */
 export const webFeedCheckIntervalMs = 5 * 60_000;
 
-const initialNetworkState = (): Record<NetworkId, NetworkState> => Object.fromEntries(networkConnectors.map((connector): [NetworkId, NetworkState] => [connector.id, { posts: [], loading: true, error: '' }])) as Record<NetworkId, NetworkState>;
+/** Each network's first page as last seen, saved so the Feed draws at once on the next launch. */
+const networkCacheKey = (id: NetworkId, kind: FeedKind) => `feed.network.${id}.${kind}`;
+const cachedNetworkPostCount = 20;
+const initialNetworkState = (kind: FeedKind): Record<NetworkId, NetworkState> => Object.fromEntries(networkConnectors.map((connector): [NetworkId, NetworkState] => [connector.id, { posts: peekLaunchCache<SocialPost[]>(networkCacheKey(connector.id, kind)) ?? [], loading: true, error: '' }])) as Record<NetworkId, NetworkState>;
 
 /**
  * One mixed Feed: live Open Media posts plus public posts from Farcaster, Lens, Hive, and DeSo,
@@ -31,7 +35,7 @@ export function useMixedFeed(sessionKey?: string, kind: FeedKind = 'feed') {
   // Clips page through Open Media's video posts only; the server filters, so text posts never fill a page.
   const openMedia = usePublicFeed(sessionKey, true, kind === 'clips' ? 'video' : undefined);
   const fetchPage = useCallback((connector: (typeof networkConnectors)[number], cursor?: string) => kind === 'clips' ? connector.fetchClips(cursor) : connector.fetchFeed!(cursor), [kind]);
-  const [state, setState] = useState(initialNetworkState);
+  const [state, setState] = useState(() => initialNetworkState(kind));
   const [pending, setPending] = useState<SocialPost[]>([]);
   const generation = useRef(0);
   const webFeeds = useWebFeeds(kind === 'feed' ? sessionKey : undefined);
@@ -42,6 +46,7 @@ export function useMixedFeed(sessionKey?: string, kind: FeedKind = 'feed') {
     try {
       const page = await fetchPage(connector, cursor);
       if (current !== generation.current) return;
+      if (!append) writeLaunchCache(networkCacheKey(id, kind), page.posts.slice(0, cachedNetworkPostCount));
       setState((existing) => {
         const previous = append ? existing[id].posts : [];
         const merged = [...previous, ...withoutIds(page.posts, previous)];
@@ -51,7 +56,7 @@ export function useMixedFeed(sessionKey?: string, kind: FeedKind = 'feed') {
       if (current !== generation.current) return;
       setState((existing) => ({ ...existing, [id]: { ...existing[id], loading: false, error: `Couldn’t reach ${connector.descriptor().displayName} right now.` } }));
     }
-  }, [fetchPage]);
+  }, [fetchPage, kind]);
 
   const refreshNetworks = useCallback(() => {
     const current = ++generation.current;
