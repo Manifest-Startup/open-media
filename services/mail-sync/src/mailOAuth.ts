@@ -182,33 +182,62 @@ export function parseApiCursor(value: string | null | undefined): number | undef
   return match ? Number(match[1]) : undefined;
 }
 
-/** Per folder and sync, which keeps one request well inside the Worker's subrequest budget. */
-export const apiSyncLimit = 20;
+/** Downloads per folder and sync, which keeps one request well inside the Worker's subrequest budget. */
+export const apiSyncLimit = 18;
+/** Ids listed per page, and pages per folder: listing is cheap, so mail that piles up between syncs is still seen. */
+const listPageSize = 500;
+const listPages = 2;
 
-/** `messageId` is the Message-ID header when the list gives it (Graph does), to skip stored mail before downloading. */
-interface Listed { id: string; mailbox: 'INBOX' | 'Sent'; messageId?: string }
+/**
+ * `messageId` is the Message-ID header when the list gives it (Graph does), to skip stored mail before downloading.
+ * `receivedAt` is the provider's own receipt time in seconds (Graph lists it; Gmail gives it with the message).
+ */
+interface Listed { id: string; mailbox: 'INBOX' | 'Sent'; messageId?: string; receivedAt?: number }
+/** One folder's new mail, oldest first. `complete` is false when even the last page had more. */
+interface Folder { items: Listed[]; complete: boolean }
 
-async function listGmail(token: string, since: number | undefined, fetcher: Fetcher): Promise<Listed[]> {
-  const listed: Listed[] = [];
+async function listGmail(token: string, since: number | undefined, fetcher: Fetcher): Promise<Folder[]> {
+  const folders: Folder[] = [];
   for (const [label, mailbox] of [['INBOX', 'INBOX'], ['SENT', 'Sent']] as const) {
-    const params = new URLSearchParams({ labelIds: label, maxResults: String(apiSyncLimit) });
-    // Gmail's `after:` takes seconds; one second back so mail in the same second isn't missed (dedupe drops repeats).
-    if (since) params.set('q', `after:${Math.max(0, since - 1)}`);
-    const page = await call<{ messages?: { id: string }[] }>(fetcher, 'gmail', `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`, { headers: { authorization: `Bearer ${token}` } });
-    for (const message of page.messages ?? []) if (/^[A-Za-z0-9_-]{1,64}$/.test(message.id)) listed.push({ id: message.id, mailbox });
+    const items: Listed[] = [];
+    let pageToken: string | undefined;
+    // The first sync takes only the newest mail; later syncs read every page since the cursor.
+    for (let page = 0; page < (since ? listPages : 1); page += 1) {
+      const params = new URLSearchParams({ labelIds: label, maxResults: String(since ? listPageSize : apiSyncLimit) });
+      // Gmail's `after:` takes seconds; one second back so mail in the same second isn't missed (dedupe drops repeats).
+      if (since) params.set('q', `after:${Math.max(0, since - 1)}`);
+      if (pageToken) params.set('pageToken', pageToken);
+      const result = await call<{ messages?: { id: string }[]; nextPageToken?: string }>(fetcher, 'gmail', `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`, { headers: { authorization: `Bearer ${token}` } });
+      for (const message of result.messages ?? []) if (/^[A-Za-z0-9_-]{1,64}$/.test(message.id)) items.push({ id: message.id, mailbox });
+      pageToken = result.nextPageToken;
+      if (!pageToken) break;
+    }
+    // Gmail lists newest first.
+    folders.push({ items: items.reverse(), complete: !since || !pageToken });
   }
-  return listed;
+  return folders;
 }
 
-async function listOutlook(token: string, since: number | undefined, fetcher: Fetcher): Promise<Listed[]> {
-  const listed: Listed[] = [];
+async function listOutlook(token: string, since: number | undefined, fetcher: Fetcher): Promise<Folder[]> {
+  const folders: Folder[] = [];
   for (const [folder, mailbox] of [['inbox', 'INBOX'], ['sentitems', 'Sent']] as const) {
-    const params = new URLSearchParams({ $select: 'id,internetMessageId', $top: String(apiSyncLimit), $orderby: 'receivedDateTime desc' });
+    const items: Listed[] = [];
+    const params = new URLSearchParams({ $select: 'id,internetMessageId,receivedDateTime', $top: String(since ? listPageSize : apiSyncLimit), $orderby: 'receivedDateTime desc' });
     if (since) params.set('$filter', `receivedDateTime ge ${new Date((since - 1) * 1000).toISOString()}`);
-    const page = await call<{ value?: { id: string; internetMessageId?: string }[] }>(fetcher, 'outlook', `https://graph.microsoft.com/v1.0/me/mailFolders/${folder}/messages?${params}`, { headers: { authorization: `Bearer ${token}` } });
-    for (const message of page.value ?? []) if (/^[A-Za-z0-9_=+/-]{1,512}$/.test(message.id)) listed.push({ id: message.id, mailbox, messageId: message.internetMessageId && message.internetMessageId.length <= 998 ? message.internetMessageId : undefined });
+    let next: string | undefined = `https://graph.microsoft.com/v1.0/me/mailFolders/${folder}/messages?${params}`;
+    for (let page = 0; next && page < (since ? listPages : 1); page += 1) {
+      const result: { value?: { id: string; internetMessageId?: string; receivedDateTime?: string }[]; '@odata.nextLink'?: string } = await call(fetcher, 'outlook', next, { headers: { authorization: `Bearer ${token}` } });
+      for (const message of result.value ?? []) {
+        if (!/^[A-Za-z0-9_=+/-]{1,512}$/.test(message.id)) continue;
+        const received = Math.floor(Date.parse(message.receivedDateTime ?? '') / 1000);
+        items.push({ id: message.id, mailbox, messageId: message.internetMessageId && message.internetMessageId.length <= 998 ? message.internetMessageId : undefined, receivedAt: Number.isFinite(received) ? received : undefined });
+      }
+      const link = result['@odata.nextLink'];
+      next = link?.startsWith('https://graph.microsoft.com/') ? link : undefined;
+    }
+    folders.push({ items: items.reverse(), complete: !since || !next });
   }
-  return listed;
+  return folders;
 }
 
 function base64urlToBytes(value: string): Uint8Array {
@@ -216,13 +245,14 @@ function base64urlToBytes(value: string): Uint8Array {
   return Uint8Array.from(atob(normal + '='.repeat((4 - (normal.length % 4)) % 4)), (char) => char.charCodeAt(0));
 }
 
-async function rawMessage(provider: MailOAuthProvider, token: string, id: string, fetcher: Fetcher): Promise<Buffer> {
+async function rawMessage(provider: MailOAuthProvider, token: string, id: string, fetcher: Fetcher): Promise<{ source: Buffer; receivedAt?: number }> {
   const headers = { authorization: `Bearer ${token}` };
   if (provider === 'gmail') {
-    const message = await call<{ raw?: string }>(fetcher, provider, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=raw`, { headers });
-    return Buffer.from(base64urlToBytes(message.raw ?? ''));
+    const message = await call<{ raw?: string; internalDate?: string }>(fetcher, provider, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=raw`, { headers });
+    const received = Math.floor(Number(message.internalDate) / 1000);
+    return { source: Buffer.from(base64urlToBytes(message.raw ?? '')), receivedAt: Number.isFinite(received) && received > 0 ? received : undefined };
   }
-  return Buffer.from(await call<string>(fetcher, provider, `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(id)}/$value`, { headers }, 'text'), 'utf8');
+  return { source: Buffer.from(await call<string>(fetcher, provider, `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(id)}/$value`, { headers }, 'text'), 'utf8') };
 }
 
 const addressText = (list: unknown): string[] => {
@@ -254,19 +284,43 @@ export interface ApiSyncOptions {
   fetcher?: Fetcher;
 }
 
-/** New mail in the inbox and sent folder since the cursor, newest folders first. */
+/** When the provider received the message, never the sender's own Date header, which can lie. */
+function receivedTime(item: Listed, downloaded: number | undefined, message: SyncedMessage, now: number): number {
+  return item.receivedAt ?? downloaded ?? Math.min(Math.floor(Date.parse(message.sentAt) / 1000) || 0, now);
+}
+
+/**
+ * New mail in the inbox and sent folder since the cursor, oldest first. The cursor moves only past
+ * mail that was read: when a folder has more than one sync can download, it stops at the last
+ * message read there, so the rest comes next time and nothing is skipped.
+ */
 export async function syncMailApi(provider: MailOAuthProvider, token: string, { cursor, known, fetcher = fetch }: ApiSyncOptions = {}): Promise<{ messages: SyncedMessage[]; cursor: number | undefined }> {
-  const listed = provider === 'gmail' ? await listGmail(token, cursor, fetcher) : await listOutlook(token, cursor, fetcher);
+  const folders = provider === 'gmail' ? await listGmail(token, cursor, fetcher) : await listOutlook(token, cursor, fetcher);
   const keyOf = (item: Listed) => item.messageId ?? providerMessageId(provider, item.id);
-  const skip = known ? await known(listed.map(keyOf)) : new Set<string>();
-  const messages: SyncedMessage[] = [];
-  for (const item of listed) {
-    if (skip.has(keyOf(item))) continue;
-    const fallback = providerMessageId(provider, item.id);
-    messages.push(await toSyncedMessage(await rawMessage(provider, token, item.id, fetcher), item.mailbox, fallback));
+  const skip = known ? await known(folders.flatMap((folder) => folder.items.map(keyOf))) : new Set<string>();
+  const now = Math.floor(Date.now() / 1000);
+  const downloaded: { message: SyncedMessage; receivedAt: number }[] = [];
+  let newest = cursor ?? 0;
+  let limit = Infinity;
+  for (const folder of folders) {
+    const fresh = folder.items.filter((item) => !skip.has(keyOf(item)));
+    const take = fresh.slice(0, apiSyncLimit);
+    let last: number | undefined;
+    for (const item of take) {
+      const { source, receivedAt } = await rawMessage(provider, token, item.id, fetcher);
+      const message = await toSyncedMessage(source, item.mailbox, providerMessageId(provider, item.id));
+      last = receivedTime(item, receivedAt, message, now);
+      newest = Math.max(newest, last);
+      downloaded.push({ message, receivedAt: last });
+    }
+    // Mail left in this folder is newer than `last`, so the cursor may not pass it.
+    if (fresh.length > take.length || !folder.complete) limit = Math.min(limit, last ?? cursor ?? 0);
   }
-  const newest = messages.reduce((max, message) => Math.max(max, Math.floor(Date.parse(message.sentAt) / 1000) || 0), cursor ?? 0);
-  return { messages, cursor: newest || cursor };
+  // Gmail's list has no Message-ID, so mail at the cursor's overlap second is downloaded again: drop what is stored.
+  const stored = known && downloaded.length ? await known(downloaded.map(({ message }) => message.sourceMessageId)) : new Set<string>();
+  const messages = downloaded.filter(({ message }) => !stored.has(message.sourceMessageId)).map(({ message }) => message);
+  const next = Math.max(cursor ?? 0, Math.min(newest, limit));
+  return { messages, cursor: next || cursor };
 }
 
 /** Used only when a message has no Message-ID header. */

@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import {
   accessToken, exchangeMailCode, formatApiCursor, mailAuthorizeURL, mailOAuthStatus, parseApiCursor, parseSecret,
-  revokeMailGrant, sendMailApi, serializeSecret, syncMailApi,
+  revokeMailGrant, sendMailApi, serializeSecret, syncMailApi, apiSyncLimit,
 } from './mailOAuth.js';
 
 const env = {
@@ -126,6 +126,60 @@ test('Outlook sync skips mail already stored before downloading it', async () =>
   assert.equal(formatApiCursor(cursor ?? 0), `a1.${Date.parse('2026-12-08T10:00:00Z') / 1000}`);
   assert.equal(parseApiCursor('a1.123'), 123);
   assert.equal(parseApiCursor('i1.1.2..'), undefined);
+});
+
+test('Gmail sync follows every page, so a burst of mail between syncs is not lost', async () => {
+  const { fetcher, calls } = fakeFetch([
+    [/labelIds=INBOX.*pageToken=p2/, () => json({ messages: [{ id: 'old' }] })],
+    [/labelIds=INBOX/, () => json({ messages: [{ id: 'new' }], nextPageToken: 'p2' })],
+    [/labelIds=SENT/, () => json({})],
+    [/messages\/old\?format=raw/, () => json({ raw: Buffer.from(raw('old', 'a@example.test', 'Old')).toString('base64url'), internalDate: '1800000100000' })],
+    [/messages\/new\?format=raw/, () => json({ raw: Buffer.from(raw('new', 'a@example.test', 'New')).toString('base64url'), internalDate: '1800000200000' })],
+  ]);
+  const { messages, cursor } = await syncMailApi('gmail', 'token', { cursor: 1_800_000_000, fetcher });
+  assert.deepEqual(messages.map((message) => message.sourceMessageId), ['<old@example.test>', '<new@example.test>']);
+  assert.ok(calls.some((call) => call.url.includes('pageToken=p2')));
+  assert.equal(cursor, 1_800_000_200);
+});
+
+test('when one sync cannot read everything, the cursor stops at the last message read', async () => {
+  const ids = Array.from({ length: apiSyncLimit + 2 }, (_, index) => `m${index}`);
+  const { fetcher } = fakeFetch([
+    // Newest first, as Gmail lists.
+    [/labelIds=INBOX/, () => json({ messages: [...ids].reverse().map((id) => ({ id })) })],
+    [/labelIds=SENT/, () => json({})],
+    [/messages\/m(\d+)\?format=raw/, (call) => {
+      const n = Number(call.url.match(/messages\/m(\d+)/)?.[1]);
+      return json({ raw: Buffer.from(raw(`m${n}`, 'a@example.test', `M${n}`)).toString('base64url'), internalDate: String((1_800_000_000 + n + 1) * 1000) });
+    }],
+  ]);
+  const { messages, cursor } = await syncMailApi('gmail', 'token', { cursor: 1_800_000_000, fetcher });
+  assert.equal(messages.length, apiSyncLimit);
+  assert.equal(messages[0].sourceMessageId, '<m0@example.test>');
+  assert.equal(cursor, 1_800_000_000 + apiSyncLimit);
+});
+
+test('a future Date header does not move the cursor: Outlook receipt time does', async () => {
+  const future = 'Date: Fri, 01 Jan 2100 00:00:00 +0000';
+  const { fetcher } = fakeFetch([
+    [/mailFolders\/inbox/, () => json({ value: [{ id: 'F1', internetMessageId: '<f@example.test>', receivedDateTime: '2026-12-08T11:00:00Z' }] })],
+    [/mailFolders\/sentitems/, () => json({ value: [] })],
+    [/messages\/F1\/\$value/, () => new Response(raw('f', 'x@example.test', 'Future').replace(/Date: .*/, future))],
+  ]);
+  const { messages, cursor } = await syncMailApi('outlook', 'token', { cursor: Date.parse('2026-12-08T10:00:00Z') / 1000, fetcher });
+  assert.equal(messages.length, 1);
+  assert.equal(cursor, Date.parse('2026-12-08T11:00:00Z') / 1000);
+});
+
+test('Gmail mail already stored is not returned again at the cursor overlap', async () => {
+  const { fetcher } = fakeFetch([
+    [/labelIds=INBOX/, () => json({ messages: [{ id: 'g1' }] })],
+    [/labelIds=SENT/, () => json({})],
+    [/messages\/g1\?format=raw/, () => json({ raw: Buffer.from(raw('seen', 'a@example.test', 'Seen')).toString('base64url'), internalDate: '1800000000000' })],
+  ]);
+  const { messages, cursor } = await syncMailApi('gmail', 'token', { cursor: 1_800_000_000, fetcher, known: async (ids) => new Set(ids.filter((id) => id === '<seen@example.test>')) });
+  assert.deepEqual(messages, []);
+  assert.equal(cursor, 1_800_000_000);
 });
 
 test('sending goes through the provider API as a plain-text MIME message', async () => {
