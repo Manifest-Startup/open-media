@@ -31,6 +31,14 @@ test('content-hashed build files are cached for a year; the page and unhashed fi
   assert.equal(await (await ask('https://openmedia.site/', html))!.headers.get('cache-control'), null);
 });
 
+test('fonts asked for with a literal @ are fetched by their %40 name, so the asset service never redirects', async () => {
+  served.length = 0;
+  const font = await ask('https://openmedia.site/assets/node_modules/@expo-google-fonts/instrument-serif/400Regular/InstrumentSerif_400Regular.1e3bf8f4e9f996285924f99ebc80e546.ttf', {});
+  assert.equal(font!.status, 200);
+  assert.equal(font!.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  assert.deepEqual(served, ['/assets/node_modules/%40expo-google-fonts/instrument-serif/400Regular/InstrumentSerif_400Regular.1e3bf8f4e9f996285924f99ebc80e546.ttf']);
+});
+
 test('video and other files answer byte ranges, as Safari needs to play the landing film', async () => {
   const film = new Uint8Array(1000).map((_, index) => index % 251);
   const filmPath = 'https://openmedia.site/assets/assets/landing/film.169c34a975cb1cd523f68f5da0eb56ee.mp4';

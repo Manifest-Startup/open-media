@@ -72,6 +72,7 @@ import { markUnreadTarget } from "../domain/receipts";
 import { loadAiMessages, onAiChatChanged, sendAiMessage } from "../connectors/aiChatConnector";
 import { setTranslationPreferences } from "../data/translationService";
 import { loadPublicPerson } from "../data/peopleService";
+import { peekLaunchCache, writeLaunchCache } from "../data/launchCache";
 
 export type PrimaryDestination = "feed" | "clips" | "messages";
 export type Destination =
@@ -94,6 +95,8 @@ const primary: Array<{
 export type MessageMode = "open_media" | "matrix";
 
 const destinations: Destination[] = ["feed", "clips", "messages", "search", "profile", "contacts", "settings"];
+/** Screens kept mounted (hidden) after their first visit; see keptScreens in OpenMediaApp. */
+const keptAliveScreens = new Set<Destination>(["feed", "messages", "search", "profile"]);
 const shortcutLabel = Platform.OS === "web" && typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 
 /** On the web, the section lives in the address bar (#messages) so refresh and back keep your place. */
@@ -180,16 +183,18 @@ export function OpenMediaApp({
       ),
     [mailStore, ownAddresses],
   );
+  // Chats as last seen, so Messages opens at once; the server's list replaces them (src/data/launchCache.ts).
+  const chatsCacheKey = `chats.${currentUserId}`;
   const [nativeConversations, setNativeConversations] = useState<
     Conversation[]
-  >([]);
+  >(() => (messageMode === "open_media" && peekLaunchCache<Conversation[]>(chatsCacheKey)) || []);
   // WhatsApp and other bridged chats (ADR 0011); empty until a network is connected.
   const bridgedSignature = useRef("");
   const bridgedQuietUntil = useRef(0);
   const [bridgedConversations, setBridgedConversations] = useState<
     Conversation[]
   >([]);
-  const [messagesLoading, setMessagesLoading] = useState(true);
+  const [messagesLoading, setMessagesLoading] = useState(() => !nativeConversations.length);
   const [messagesError, setMessagesError] = useState("");
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
   const refreshSequence = useRef(0);
@@ -250,6 +255,7 @@ export function OpenMediaApp({
           // While a read or unread choice outweighs the server, the next load is applied again.
           nativeSignature.current = shown === next ? signature : "";
           setNativeConversations(shown);
+          if (messageMode === "open_media") writeLaunchCache(chatsCacheKey, forLaunchCache(next));
         }
         const blockedKey = blocked.join(",");
         if (blockedKey !== blockedSignature.current) {
@@ -265,7 +271,7 @@ export function OpenMediaApp({
     } finally {
       if (sequence === refreshSequence.current) setMessagesLoading(false);
     }
-  }, [currentUserId, messageMode]);
+  }, [currentUserId, messageMode, chatsCacheKey]);
   // A conversation on screen is read (ADR 0026), and its unread count clears at once. Each channel
   // records it its own way: Open Media chats in the database, email as read on the mail server, and
   // bridged chats with a Matrix read receipt (private when the person doesn't share receipts).
@@ -349,8 +355,11 @@ export function OpenMediaApp({
     ]);
     await refreshMail();
   }, [messageMode, refreshMail, refreshMessages]);
+  const showingChats = useRef(false);
+  showingChats.current = nativeConversations.length > 0;
   useEffect(() => {
-    setMessagesLoading(true);
+    // Chats already on screen (saved from last time) refresh quietly, without a spinner.
+    if (!showingChats.current) setMessagesLoading(true);
     refreshMessages();
     if (messageMode === "matrix") {
       const timer = setInterval(refreshMessages, 3000);
@@ -661,7 +670,8 @@ export function OpenMediaApp({
   }, [aiActions]);
 
   // Each screen, wherever it is shown: in the desktop layout, or on phones as a tab or a pushed page.
-  const screenFor = (dest: Destination): ReactNode => {
+  // `shown` is false for a screen kept mounted behind another (keptScreens), which must not act as if seen.
+  const screenFor = (dest: Destination, shown = true): ReactNode => {
     switch (dest) {
       case "feed": return (
           <FeedView
@@ -698,6 +708,7 @@ export function OpenMediaApp({
             onRetry={refreshMessages}
             onRefresh={pullMessages}
             onRead={readConversation}
+            shown={shown}
             onToggleRead={messageMode === "open_media" ? toggleRead : undefined}
             onSend={sendMessage}
             onReact={messageMode === "open_media" ? reactToMessage : undefined}
@@ -772,6 +783,21 @@ export function OpenMediaApp({
     const at = pageTrail.indexOf(dest);
     navigate(at > 0 ? pageTrail[at - 1] : lastPrimary);
   };
+  // Screens you've opened stay mounted, hidden, when you switch away, so coming back keeps your
+  // scroll position and data and draws at once, like switching tabs in Notes or Messages. Clips is
+  // left out: its videos must stop when it isn't on screen.
+  const visitedScreens = useRef(new Set<Destination>());
+  const keptScreens = (active: Destination | undefined): ReactNode => {
+    if (active) visitedScreens.current.add(active);
+    return (
+      <>
+        {destinations.filter((dest) => keptAliveScreens.has(dest) && visitedScreens.current.has(dest)).map((dest) => (
+          <View key={dest} style={dest === active ? styles.content : styles.hiddenScreen}>{screenFor(dest, dest === active)}</View>
+        ))}
+        {active && !keptAliveScreens.has(active) ? <View key={`only:${active}`} style={styles.content}>{screenFor(active)}</View> : null}
+      </>
+    );
+  };
   // Which pages are on screen, bottom to top, so each knows the page that covers it.
   const visibleLayers = [
     ...pages.entries.filter((entry) => entry.item.dest).map((entry) => ({ key: entry.key, shown: pages.motionOf(entry.key).shown, leaving: entry.leaving })),
@@ -800,7 +826,7 @@ export function OpenMediaApp({
         <View style={styles.content}>
           <StackBase covering={firstCovering} covered={Boolean(topKey)}>
             <Header destination={basePrimary} avatarUrl={profile.avatarUrl} back={false} onNavigate={navigate} onBack={() => navigate(lastPrimary)} />
-            <View style={styles.content}>{screenFor(basePrimary)}</View>
+            <View style={styles.content}>{keptScreens(basePrimary)}</View>
             <MobileTabs destination={basePrimary as PrimaryDestination} onNavigate={navigate} onCompose={startPost} />
           </StackBase>
           {pages.entries.filter((entry) => entry.item.dest).map((entry) => (
@@ -819,7 +845,8 @@ export function OpenMediaApp({
         </View>
       ) : (
         <View style={styles.content}>
-          {person ? personScreen(person) : screenFor(destination)}
+          {person ? personScreen(person) : null}
+          {keptScreens(person ? undefined : destination)}
         </View>
       )}
 
@@ -1128,6 +1155,7 @@ function createStyles(colors: ThemeColors) {
     app: { flex: 1, flexDirection: "row", backgroundColor: colors.surface },
     appCompact: { flexDirection: "column" },
     content: { flex: 1, minWidth: 0 },
+    hiddenScreen: { display: "none" },
     rail: {
       width: 218,
       padding: 16,
@@ -1241,4 +1269,9 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.surface,
     },
   });
+}
+
+/** The newest chats, each with its latest messages: enough to open Messages at once, bounded in size. */
+function forLaunchCache(conversations: Conversation[]): Conversation[] {
+  return conversations.slice(0, 40).map((conversation) => ({ ...conversation, messages: conversation.messages.slice(-30) }));
 }

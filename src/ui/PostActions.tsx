@@ -13,7 +13,7 @@ import { ThemeColors } from '../theme';
 import { useOpenMediaTheme } from '../themeContext';
 import { RichText } from './RichText';
 import { Text, TextInput } from './Text';
-import { useCrossPosting } from './useCrossPosting';
+import { useConnectedHandles } from './useCrossPosting';
 import { TranslationNote, useTranslation } from './useTranslation';
 import { Loader } from './Loader';
 import { lightHaptic } from './haptics';
@@ -40,8 +40,7 @@ export function PostActions({ post, signedIn, children }: { post: SocialPost; si
     loadWebItemEngagement(item).then((loaded) => { if (live) setEngagement(loaded); }).catch(() => undefined);
     return () => { live = false; };
   }, [item, signedIn]);
-  const crossPosting = useCrossPosting();
-  const connected = useMemo(() => Object.fromEntries(crossPosting.networks.filter((item) => item.account).map((item) => [item.network, item.account!.handle])) as Partial<Record<NetworkId, string>>, [crossPosting.networks]);
+  const connected = useConnectedHandles() as Partial<Record<NetworkId, string>>;
   const routes = useMemo(() => ({
     like: interactionRoute(post, 'like', { signedIn, connected }),
     comment: interactionRoute(post, 'comment', { signedIn, connected }),
