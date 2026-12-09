@@ -162,7 +162,8 @@ const Clip = memo(function Clip({ post, lens, lensContext, signedIn, height, act
     const now = Date.now();
     if (now - lastTap.current < 280) {
       lastTap.current = 0; clearTimeout(single.current);
-      if (!canLike) return;
+      // A like or unlike still on its way wins: a second request could land out of order.
+      if (!canLike || actions.busy === 'like') return;
       heart.setValue(0);
       Animated.sequence([Animated.spring(heart, { toValue: 1, friction: 4, useNativeDriver: Platform.OS !== 'web' }), Animated.timing(heart, { toValue: 0, duration: 600, delay: 150, useNativeDriver: Platform.OS !== 'web' })]).start();
       if (!engagement?.liked) void actions.toggle('like'); else lightHaptic();
