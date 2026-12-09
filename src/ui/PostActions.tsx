@@ -27,8 +27,12 @@ const zero: PostEngagement = { replies: 0, reposts: 0, likes: 0, liked: false, r
  * from another network go through the connected account there, or, without one, the icon opens the
  * post on its network. `children` (the post's links) follow the icons.
  */
-export function PostActions({ post, signedIn, children }: { post: SocialPost; signedIn: boolean; children?: ReactNode }) {
-  const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
+/**
+ * Like, reshare and comment state for one post, with the same routing as the icons under a post
+ * (Open Media, web items, other networks through a connected account, or open it there). Clips
+ * use it for their side rail, so both act exactly alike.
+ */
+export function usePostEngagement(post: SocialPost, signedIn: boolean) {
   const native = post.provenance.connectorId === 'open-media';
   const item = useMemo(() => webItemUrl(post), [post]);
   const [engagement, setEngagement] = useState<PostEngagement | undefined>(post.engagement ?? (native || item ? zero : undefined));
@@ -58,9 +62,8 @@ export function PostActions({ post, signedIn, children }: { post: SocialPost; si
     return () => { live = false; };
   }, [native, post.id]);
 
-  if (!engagement) return <View style={styles.actions}>{children}</View>;
-
   const toggle = async (kind: 'like' | 'reshare') => {
+    if (!engagement) return;
     const route = routes[kind];
     if (route.via === 'open') { Linking.openURL(route.url).catch(() => undefined); return; }
     if (route.via === 'sign-in') { setNotice('Sign in to like, comment, or reshare.'); return; }
@@ -99,6 +102,14 @@ export function PostActions({ post, signedIn, children }: { post: SocialPost; si
     if (route.via === 'open') { Linking.openURL(route.url).catch(() => undefined); return; }
     if (route.via === 'open-media' || route.via === 'web' || route.via === 'network' || route.via === 'read') setCommentsOpen((open) => !open);
   };
+
+  return { engagement, routes, busy, notice, setNotice, commentsOpen, setCommentsOpen, setEngagement, toggle, openComments };
+}
+
+export function PostActions({ post, signedIn, children }: { post: SocialPost; signedIn: boolean; children?: ReactNode }) {
+  const styles = useThemedStyles(createStyles);
+  const { engagement, routes, busy, notice, commentsOpen, setEngagement, toggle, openComments } = usePostEngagement(post, signedIn);
+  if (!engagement) return <View style={styles.actions}>{children}</View>;
 
   return <>
     <View style={styles.actions}>
@@ -144,7 +155,7 @@ function CommentBody({ comment, source, style }: { comment: PostComment; source:
   return <><RichText text={translation.texts[0]} source={source} style={style} /><TranslationNote note={translation.note} /></>;
 }
 
-function Comments({ post, route, signedIn, onCommented, onLoaded }: { post: SocialPost; route: InteractionRoute; signedIn: boolean; onCommented: () => void; /** How many replies the network actually has, when it is more than the post's count said. */ onLoaded?: (count: number) => void }) {
+export function Comments({ post, route, signedIn, onCommented, onLoaded }: { post: SocialPost; route: InteractionRoute; signedIn: boolean; onCommented: () => void; /** How many replies the network actually has, when it is more than the post's count said. */ onLoaded?: (count: number) => void }) {
   const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
   // Comments kept in Open Media: on its own posts, and on web feed items by article link.
   const native = route.via === 'open-media' || route.via === 'web';
