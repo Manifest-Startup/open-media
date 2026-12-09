@@ -9,7 +9,7 @@ import { addSignInPasskey } from '../auth/accountSecurity';
 import { createGatewayClient, getSupabaseClient, localAutoSignInAvailable, waitForLocalSignIn } from '../auth/supabase';
 import { getAPIURL } from '../connectors/mailApiConnector';
 import { getCurrentProfile, saveCurrentProfile } from '../data/openMediaService';
-import { alreadyConnected, appLinkRedirect, cleanGatewaySearch, consentList, gatewayPath, GatewayParams, isEmail, nextGatewayStep, normalizeRecoveryCode, openPasskeyAtOnce, readGatewayParams, readLastSignInMethod, rememberSignInMethod, sessionEndpoint, SignInMethod } from '../domain/signInGateway';
+import { appLinkRedirect, cleanGatewaySearch, consentList, gatewayPath, GatewayParams, isEmail, nextGatewayStep, normalizeRecoveryCode, openPasskeyAtOnce, readGatewayParams, readLastSignInMethod, rememberSignInMethod, sessionEndpoint, SignInMethod } from '../domain/signInGateway';
 import { ThemeColors } from '../theme';
 import { useOpenMediaTheme } from '../themeContext';
 import { BrandMark } from './BrandMark';
@@ -64,7 +64,7 @@ export function SignInGateway() {
         // An app this account already connected goes straight back: the person just proved who they
         // are, and they agreed to this exact app before. A message to read (after a recovery code)
         // still gets the screen.
-        if (!noticeRef.current && (await connectedBefore(next, appRef.current?.clientId))) {
+        if (!noticeRef.current && (await connectedBefore(next, params.request))) {
           setPhase({ kind: 'leaving' });
           return continueToApp(client, params.request!, next);
         }
@@ -145,14 +145,17 @@ async function loadApp(challenge: string): Promise<AppInfo | undefined> {
   } catch { return undefined; }
 }
 
-/** Whether this account already connected this exact app (matched by client id). Any doubt means ask. */
-async function connectedBefore(session: Session, clientId: string | undefined): Promise<boolean> {
-  if (!clientId) return false;
+/**
+ * Whether this account already connected the app asking now. The Worker answers from the same
+ * session check as the hand-off and compares the app's client id; any doubt means ask.
+ */
+async function connectedBefore(session: Session, challenge: string | undefined): Promise<boolean> {
+  if (!challenge) return false;
   try {
-    const response = await fetch(`${getAPIURL()}/v1/me/apps`, { headers: { authorization: `Bearer ${session.access_token}` } });
+    const response = await fetch(`${getAPIURL()}/authorize/account/connected?challenge=${challenge}`, { headers: { authorization: `Bearer ${session.access_token}` } });
     if (!response.ok) return false;
-    const body = await response.json() as { apps?: Array<{ client_id?: unknown }> };
-    return alreadyConnected(body.apps, clientId);
+    const body = await response.json() as { connected?: unknown };
+    return body.connected === true;
   } catch { return false; }
 }
 

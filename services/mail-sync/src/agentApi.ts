@@ -2832,6 +2832,9 @@ export async function handleAgentRequest(request: Request, env: AgentEnv, intern
     throw new AgentError(404, 'not_found', 'No such endpoint. See /v1 or /llms.txt.');
   } catch (error) {
     if (error instanceof AgentError) {
+      // Which rule refused an account request (never the token or the person): needed to tell a
+      // missing second step from an app calling a route it may not use.
+      if (error.status === 403) console.warn(JSON.stringify({ event: 'agent_api_refused', path, code: error.code }));
       const response = json({ error: { code: error.code, message: error.message } }, 0, error.status);
       if (error.status === 401) response.headers.set('www-authenticate', `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`);
       return response;

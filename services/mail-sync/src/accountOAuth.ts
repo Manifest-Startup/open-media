@@ -23,6 +23,7 @@
  */
 import type { AuthRequest, GrantType, OAuthHelpers, TokenExchangeCallbackOptions, TokenExchangeCallbackResult } from '@cloudflare/workers-oauth-provider';
 
+import { alreadyConnected } from '../../../src/domain/signInGateway';
 import { refreshSignIn, SignInEnv, SignInError } from './personSignIn.js';
 import { meetsPasskeyStep } from './session.js';
 
@@ -124,6 +125,15 @@ export async function handleAccountAuthorization(request: Request, env: AccountO
     // connected; a look-alike app has a different client id, so it is always asked about.
     return Response.json({ client_id: challenge.oauthRequest.clientId, client_name: challenge.clientName, logo_uri: challenge.logoUri ?? null, client_uri: challenge.clientUri ?? null, redirect_host: challenge.redirectHost, login_hint: challenge.hint ?? null }, { headers: cors });
   }
+  if (url.pathname === '/authorize/account/connected' && (request.method === 'GET' || request.method === 'OPTIONS')) {
+    // Whether the signed-in person already connected the app asking now, so the gateway can skip
+    // its consent screen. It answers only about the person's own account and this challenge's app,
+    // and checks the session the same way the hand-off below does (Supabase /auth/v1/user). The
+    // hand-off still checks the second step, so this answer can't skip any part of signing in.
+    const cors = { 'access-control-allow-origin': signInGateway(env).origin, 'access-control-allow-methods': 'GET', 'access-control-allow-headers': 'authorization', 'cache-control': 'no-store', vary: 'Origin' };
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    return Response.json({ connected: await connectedAlready(request, env, String(url.searchParams.get('challenge') ?? ''), fetchImpl) }, { headers: cors });
+  }
   if (url.pathname === '/authorize/account/link' && request.method === 'GET') {
     // The sign-in email's button. It only hands the token hash to the gateway, which asks before
     // using it, so link scanners that open emails can't use up the sign-in.
@@ -161,6 +171,28 @@ export async function handleAccountAuthorization(request: Request, env: AccountO
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({ request: challenge.oauthRequest, userId: user.id, metadata: { clientName: challenge.clientName, logoUri: challenge.logoUri }, scope: [ACCOUNT_SCOPE], props });
   await env.OAUTH_KV.delete(`account-challenge:${id}`);
   return new Response(null, { status: 302, headers: { location: redirectTo, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': `${cookieName}=; Path=/authorize; Max-Age=0; HttpOnly; Secure; SameSite=Lax` } });
+}
+
+/** Any doubt (no challenge, no session, no grants listed) answers false, and the consent screen shows. */
+async function connectedAlready(request: Request, env: AccountOAuthEnv, id: string, fetchImpl: typeof fetch): Promise<boolean> {
+  const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
+  if (!token || token.length > 8192) return false;
+  const challenge = await readChallenge(env, id);
+  if (!challenge) return false;
+  try {
+    const response = await fetchImpl(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/user`, { headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${token}` } });
+    if (!response.ok) return false;
+    const user = await response.json() as { id?: string };
+    if (!user.id) return false;
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await env.OAUTH_PROVIDER.listUserGrants(user.id, { limit: 100, cursor });
+      if (alreadyConnected(page.items.map((grant) => ({ client_id: grant.clientId })), challenge.oauthRequest.clientId)) return true;
+      cursor = page.cursor;
+    } while (cursor && ++pages < 5);
+  } catch { /* fall through: ask */ }
+  return false;
 }
 
 /**
