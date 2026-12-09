@@ -181,3 +181,42 @@ test('a refresh Supabase rejects asks the host to reconnect; an outage asks it t
   const down = (async () => new Response('bad gateway', { status: 502 })) as typeof fetch;
   await assert.rejects(accountTokenExchange(options, signIn, down), (error: unknown) => error instanceof AccountRefreshError && error.code === 'temporarily_unavailable' && error.statusCode === 503);
 });
+
+test('the gateway learns whether the person already connected this exact app, and nothing more (consent skip)', async () => {
+  const { binding } = kvStore();
+  const clientId = 'https://manifeststartup.com/oauth/open-media-client.json';
+  const redirectUri = 'https://manifeststartup.com/api/auth/open-media/callback';
+  let grants: Array<{ clientId: string }> = [];
+  const asked: string[] = [];
+  const provider = {
+    parseAuthRequest: async () => ({ responseType: 'code', clientId, redirectUri, scope: ['account'], state: 's', codeChallenge: 'c', codeChallengeMethod: 'S256' }),
+    lookupClient: async (id: string) => ({ clientId: id, clientName: 'Manifest', redirectUris: [redirectUri], tokenEndpointAuthMethod: 'none' }),
+    listUserGrants: async (userId: string) => { asked.push(userId); return { items: grants, cursor: undefined }; },
+  };
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    const bearer = new Headers(init.headers).get('authorization');
+    return bearer === 'Bearer a.b.c' ? Response.json({ id: 'u1' }) : new Response('{}', { status: 401 });
+  }) as typeof fetch;
+  const env = { ...signIn, OAUTH_KV: binding, OAUTH_PROVIDER: provider as never, SIGN_IN_GATEWAY_URL: gateway };
+  const start = (await handleAccountAuthorization(new Request(`https://api.openmedia.site/authorize?client_id=${encodeURIComponent(clientId)}&scope=account`), env))!;
+  const id = /om_account_oauth=([0-9a-f]{64})/.exec(start.headers.get('set-cookie') ?? '')![1];
+  const ask = async (challenge: string, token?: string) => {
+    const response = (await handleAccountAuthorization(new Request(`https://api.openmedia.site/authorize/account/connected?challenge=${challenge}`, { headers: token ? { authorization: `Bearer ${token}` } : {} }), env, fetchImpl))!;
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://openmedia.site');
+    return (await response.json() as { connected: boolean }).connected;
+  };
+
+  const preflight = (await handleAccountAuthorization(new Request(`https://api.openmedia.site/authorize/account/connected?challenge=${id}`, { method: 'OPTIONS' }), env, fetchImpl))!;
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-headers'), 'authorization');
+
+  assert.equal(await ask(id, 'a.b.c'), false, 'nothing connected yet');
+  grants = [{ clientId: 'https://evil.example/oauth/open-media-client.json' }];
+  assert.equal(await ask(id, 'a.b.c'), false, 'a look-alike app is a different client');
+  grants = [{ clientId: 'https://evil.example/oauth/open-media-client.json' }, { clientId }];
+  assert.equal(await ask(id, 'a.b.c'), true, 'this exact app is connected');
+  assert.deepEqual([...new Set(asked)], ['u1'], 'only the signed-in person’s own grants are read');
+  assert.equal(await ask(id, 'x.y.z'), false, 'a session Supabase rejects learns nothing');
+  assert.equal(await ask(id), false, 'no session learns nothing');
+  assert.equal(await ask('0'.repeat(64), 'a.b.c'), false, 'an unknown challenge learns nothing');
+});
