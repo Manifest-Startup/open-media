@@ -9,7 +9,7 @@ import { addSignInPasskey } from '../auth/accountSecurity';
 import { createGatewayClient, getSupabaseClient, localAutoSignInAvailable, waitForLocalSignIn } from '../auth/supabase';
 import { getAPIURL } from '../connectors/mailApiConnector';
 import { getCurrentProfile, saveCurrentProfile } from '../data/openMediaService';
-import { appLinkRedirect, cleanGatewaySearch, consentList, gatewayPath, GatewayParams, isEmail, nextGatewayStep, normalizeRecoveryCode, readGatewayParams, sessionEndpoint } from '../domain/signInGateway';
+import { alreadyConnected, appLinkRedirect, cleanGatewaySearch, consentList, gatewayPath, GatewayParams, isEmail, nextGatewayStep, normalizeRecoveryCode, openPasskeyAtOnce, readGatewayParams, readLastSignInMethod, rememberSignInMethod, sessionEndpoint, SignInMethod } from '../domain/signInGateway';
 import { ThemeColors } from '../theme';
 import { useOpenMediaTheme } from '../themeContext';
 import { BrandMark } from './BrandMark';
@@ -33,6 +33,13 @@ export function SignInGateway() {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [session, setSession] = useState<Session>();
   const [notice, setNotice] = useState('');
+  // The passkey sheet opens by itself once per page load, for people whose last sign-in here was a passkey.
+  const [passkeyAtOnce, setPasskeyAtOnce] = useState(() => openPasskeyAtOnce({ lastMethod: readLastSignInMethod(browserStorage()), passkeysAvailable: passkeysAvailableHere(), error: params.linkError }));
+  // Read inside advance() without making it change (the loading effect depends on it).
+  const noticeRef = useRef(notice);
+  noticeRef.current = notice;
+  const appRef = useRef(app);
+  appRef.current = app;
 
   // One-time values (token hash, link code) never stay in the address bar.
   useEffect(() => {
@@ -53,13 +60,22 @@ export function SignInGateway() {
       if (where === 'profile') return setPhase({ kind: 'profile' });
       // A new account gets one chance to add a passkey, so next time is one tap.
       if (options.newProfile && !appMode && passkeysAvailableHere()) return setPhase({ kind: 'offer-passkey' });
-      if (where === 'consent') return setPhase({ kind: 'consent' });
+      if (where === 'consent') {
+        // An app this account already connected goes straight back: the person just proved who they
+        // are, and they agreed to this exact app before. A message to read (after a recovery code)
+        // still gets the screen.
+        if (!noticeRef.current && (await connectedBefore(next, appRef.current?.clientId))) {
+          setPhase({ kind: 'leaving' });
+          return continueToApp(client, params.request!, next);
+        }
+        return setPhase({ kind: 'consent' });
+      }
       setPhase({ kind: 'leaving' });
       window.location.replace(params.next);
     } catch (reason) {
       setPhase({ kind: 'sign-in', error: messageFor(reason) });
     }
-  }, [appMode, client, params.next]);
+  }, [appMode, client, params.next, params.request]);
 
   useEffect(() => {
     if (!client) return;
@@ -74,7 +90,7 @@ export function SignInGateway() {
         return setPhase({ kind: 'sign-in', email: info.loginHint ?? params.loginHint });
       }
       if (params.code) {
-        try { const next = await exchangeLinkCode(client, params.code); if (active) await advance(next); }
+        try { const next = await exchangeLinkCode(client, params.code); rememberSignInMethod(browserStorage(), 'email'); if (active) await advance(next); }
         catch (reason) { if (active) setPhase({ kind: 'sign-in', error: messageFor(reason) }); }
         return;
       }
@@ -99,7 +115,7 @@ export function SignInGateway() {
     case 'leaving': return <Shell><Card>{header}<Title>{appMode ? `Returning to ${app?.name ?? 'the app'}…` : 'Opening Open Media…'}</Title><View style={localStyles.centered}><Loader /></View></Card></Shell>;
     case 'expired': return <Shell><Card><BrandMark /><Title>This sign-in has expired</Title><Lead>Go back to the app and choose “Continue with Open Media” again. Use the same browser from start to finish.</Lead></Card></Shell>;
     case 'link': return <LinkStep header={header} app={app} client={client} tokenHash={phase.tokenHash} type={phase.type} onSession={advance} onCancel={() => setPhase({ kind: 'sign-in', email: app?.loginHint })} />;
-    case 'sign-in': return <SignInStep header={header} app={app} client={client} appMode={appMode} challenge={params.request} initialEmail={phase.email ?? ''} initialError={phase.error} onSession={advance} />;
+    case 'sign-in': return <SignInStep header={header} app={app} client={client} appMode={appMode} challenge={params.request} initialEmail={phase.email ?? ''} initialError={phase.error} openPasskey={passkeyAtOnce && !phase.error} onPasskeyOpened={() => setPasskeyAtOnce(false)} onSession={advance} />;
     case 'second-step': return <SecondStepView header={header} client={client} step={phase.step} onDone={(recovered) => { if (recovered) setPhase({ kind: 'recovered' }); else if (session) advance(session); }} onSignOut={signOut} />;
     case 'recovered': return <Recovered header={header} onContinue={() => { setNotice('Your second step is off for now. Set up a passkey or authenticator app again in Profile → Sign-in and security.'); if (session) advance(session); }} />;
     case 'profile': return session ? <ProfileStep header={header} client={client} session={session} onDone={() => advance(session, { newProfile: true })} onSignOut={signOut} /> : null;
@@ -118,20 +134,43 @@ type Phase =
   | { kind: 'sign-in'; email?: string; error?: string }
   | { kind: 'second-step'; step: Extract<SecondStep, { needed: true }> };
 
-interface AppInfo { name: string; logoUri?: string; redirectHost: string; loginHint?: string }
+interface AppInfo { name: string; clientId?: string; logoUri?: string; redirectHost: string; loginHint?: string }
 
 async function loadApp(challenge: string): Promise<AppInfo | undefined> {
   try {
     const response = await fetch(`${getAPIURL()}/authorize/account/request?challenge=${challenge}`);
     if (!response.ok) return undefined;
-    const body = await response.json() as { client_name?: string; logo_uri?: string | null; redirect_host?: string; login_hint?: string | null };
-    return { name: String(body.client_name ?? 'An app').slice(0, 120), logoUri: body.logo_uri ?? undefined, redirectHost: String(body.redirect_host ?? ''), loginHint: body.login_hint ?? undefined };
+    const body = await response.json() as { client_id?: string | null; client_name?: string; logo_uri?: string | null; redirect_host?: string; login_hint?: string | null };
+    return { name: String(body.client_name ?? 'An app').slice(0, 120), clientId: typeof body.client_id === 'string' ? body.client_id : undefined, logoUri: body.logo_uri ?? undefined, redirectHost: String(body.redirect_host ?? ''), loginHint: body.login_hint ?? undefined };
   } catch { return undefined; }
+}
+
+/** Whether this account already connected this exact app (matched by client id). Any doubt means ask. */
+async function connectedBefore(session: Session, clientId: string | undefined): Promise<boolean> {
+  if (!clientId) return false;
+  try {
+    const response = await fetch(`${getAPIURL()}/v1/me/apps`, { headers: { authorization: `Bearer ${session.access_token}` } });
+    if (!response.ok) return false;
+    const body = await response.json() as { apps?: Array<{ client_id?: unknown }> };
+    return alreadyConnected(body.apps, clientId);
+  } catch { return false; }
+}
+
+/** Hands the newest session to the Worker as a top-level form post, so this browser's challenge cookie goes with it. */
+async function continueToApp(client: SupabaseClient, challenge: string, session: Session) {
+  // The second step may have refreshed the tokens: send the newest.
+  const { data } = await client.auth.getSession();
+  const current = data.session ?? session;
+  postForm(sessionEndpoint(getAPIURL()), { challenge, access_token: current.access_token, refresh_token: current.refresh_token });
+}
+
+function browserStorage(): Storage | undefined {
+  try { return typeof window !== 'undefined' ? window.localStorage : undefined; } catch { return undefined; }
 }
 
 // ─── Steps ───────────────────────────────────────────────────────────────────
 
-function SignInStep({ header, app, client, appMode, challenge, initialEmail, initialError, onSession }: { header: React.ReactNode; app?: AppInfo; client: SupabaseClient; appMode: boolean; challenge?: string; initialEmail: string; initialError?: string; onSession: (session: Session) => void }) {
+function SignInStep({ header, app, client, appMode, challenge, initialEmail, initialError, openPasskey, onPasskeyOpened, onSession }: { header: React.ReactNode; app?: AppInfo; client: SupabaseClient; appMode: boolean; challenge?: string; initialEmail: string; initialError?: string; openPasskey: boolean; onPasskeyOpened: () => void; onSession: (session: Session) => void }) {
   const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
   const [mode, setMode] = useState<'email' | 'code' | 'password'>('email');
   const [email, setEmail] = useState(initialEmail);
@@ -142,19 +181,39 @@ function SignInStep({ header, app, client, appMode, challenge, initialEmail, ini
   const passkeys = passkeysAvailableHere();
   const autofill = useRef<AbortController | undefined>(undefined);
   const validEmail = isEmail(email);
+  // Each way of signing in is remembered on this browser, so a passkey person gets the sheet next time.
+  const signedIn = useCallback((method: SignInMethod) => (next: Session) => { rememberSignInMethod(browserStorage(), method); onSession(next); }, [onSession]);
+  const [opening, setOpening] = useState(openPasskey);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  // Back with a passkey: open the sheet at once instead of waiting for a tap. Browsers that only
+  // allow it after a tap (Safari) say no straight away, and the page is simply ready for that tap.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!openPasskey || opened.current) return;
+    opened.current = true;
+    onPasskeyOpened();
+    setBusy('passkey');
+    signInWithPasskey(client).then((next) => { if (mounted.current) signedIn('passkey')(next); }).catch((reason) => {
+      // A passkey that no longer exists is worth saying, and stops the sheet opening by itself.
+      // A closed sheet or a browser that wants a tap first is not an error: the page is ready.
+      if (mounted.current && /isn’t linked/.test(messageFor(reason))) { rememberSignInMethod(browserStorage(), undefined); setError(messageFor(reason)); }
+    }).finally(() => { if (mounted.current) { setBusy(''); setOpening(false); } });
+  }, [client, onPasskeyOpened, openPasskey, signedIn]);
 
   // Conditional UI: the browser offers saved passkeys in the email field's autofill.
   useEffect(() => {
-    if (mode !== 'email' || !passkeys) return;
+    if (mode !== 'email' || !passkeys || opening) return;
     let stopped = false;
     const controller = new AbortController();
     autofill.current = controller;
     passkeyAutofillAvailable().then((available) => {
       if (!available || stopped) return;
-      passkeyAutofill(client, controller.signal).then((session) => { if (session && !stopped) onSession(session); }).catch((reason) => { if (!stopped) setError(messageFor(reason)); });
+      passkeyAutofill(client, controller.signal).then((session) => { if (session && !stopped) signedIn('passkey')(session); }).catch((reason) => { if (!stopped) setError(messageFor(reason)); });
     });
     return () => { stopped = true; controller.abort(); };
-  }, [client, mode, onSession, passkeys]);
+  }, [client, mode, opening, passkeys, signedIn]);
 
   const run = async (label: typeof busy, action: () => Promise<void>) => {
     setBusy(label); setError('');
@@ -162,7 +221,7 @@ function SignInStep({ header, app, client, appMode, challenge, initialEmail, ini
   };
   const withPasskey = () => run('passkey', async () => {
     autofill.current?.abort();
-    onSession(await signInWithPasskey(client));
+    signedIn('passkey')(await signInWithPasskey(client));
   });
   const sentAt = useRef<Date | undefined>(undefined);
   const sendEmail = () => run('email', async () => {
@@ -172,8 +231,8 @@ function SignInStep({ header, app, client, appMode, challenge, initialEmail, ini
     await sendEmailSignIn(client, email, redirect);
     setCode(''); setMode('code');
   });
-  const submitCode = (value = code) => run('code', async () => onSession(await verifyEmailCode(client, email, value)));
-  const submitPassword = () => run('password', async () => onSession(await signInWithPassword(client, email, password)));
+  const submitCode = (value = code) => run('code', async () => signedIn('email')(await verifyEmailCode(client, email, value)));
+  const submitPassword = () => run('password', async () => signedIn('password')(await signInWithPassword(client, email, password)));
 
   // Local Mac setup only: the code lands in the local test inbox, so it is filled in by itself.
   useEffect(() => {
@@ -229,7 +288,7 @@ function LinkStep({ header, app, client, tokenHash, type, onSession, onCancel }:
   const [error, setError] = useState('');
   const finish = async () => {
     setBusy(true); setError('');
-    try { onSession(await verifyLinkToken(client, tokenHash, type)); } catch (reason) { setError(messageFor(reason)); } finally { setBusy(false); }
+    try { const next = await verifyLinkToken(client, tokenHash, type); rememberSignInMethod(browserStorage(), 'email'); onSession(next); } catch (reason) { setError(messageFor(reason)); } finally { setBusy(false); }
   };
   return <Shell><Card>{header}<Title>Finish signing in</Title><Lead>{`You opened the sign-in link from your email. Continue to sign in${app ? ` and connect ${app.name}` : ''}.`}</Lead>
     <Primary label="Finish signing in" busy={busy} disabled={busy} onPress={finish} />
@@ -317,7 +376,7 @@ function OfferPasskey({ header, onDone }: { header: React.ReactNode; onDone: () 
   // Own mode only: adding a passkey uses the web app's saved session.
   const add = async () => {
     setBusy(true); setError('');
-    try { await addSignInPasskey(passkeyDeviceName()); onDone(); } catch (reason) { setError(messageFor(reason)); } finally { setBusy(false); }
+    try { await addSignInPasskey(passkeyDeviceName()); rememberSignInMethod(browserStorage(), 'passkey'); onDone(); } catch (reason) { setError(messageFor(reason)); } finally { setBusy(false); }
   };
   return <Shell><Card>{header}
     <View style={styles.badge}><Ionicons name="finger-print-outline" size={22} color={colors.text} /></View>
@@ -336,11 +395,7 @@ function ConsentStep({ header, app, client, challenge, session, notice, onSignOu
   const go = async () => {
     setBusy(true); setError('');
     try {
-      // The newest tokens (the second step may have refreshed them), posted as a top-level form so
-      // this browser's challenge cookie goes with it. The page then leaves for the app.
-      const { data } = await client.auth.getSession();
-      const current = data.session ?? session;
-      postForm(sessionEndpoint(getAPIURL()), { challenge, access_token: current.access_token, refresh_token: current.refresh_token });
+      await continueToApp(client, challenge, session);
       onLeaving();
     } catch (reason) { setError(messageFor(reason)); setBusy(false); }
   };
@@ -355,7 +410,7 @@ function ConsentStep({ header, app, client, challenge, session, notice, onSignOu
     </View>
     <Primary label={`Continue to ${app.name}`} busy={busy} disabled={busy} onPress={go} />
     <ErrorText text={error} />
-    <Text style={styles.fine}>{`You’ll return to ${app.redirectHost}. Disconnect it any time in Profile → Sign-in and security.`}</Text>
+    <Text style={styles.fine}>{`You’ll return to ${app.redirectHost}. Next time you sign in, you won’t be asked again. Disconnect it any time in Profile → Sign-in and security.`}</Text>
     <View style={styles.links}><Quiet label="Use another account" disabled={busy} onPress={onSignOut} /></View>
   </Card></Shell>;
 }

@@ -119,7 +119,10 @@ export async function handleAccountAuthorization(request: Request, env: AccountO
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const challenge = await readChallenge(env, String(url.searchParams.get('challenge') ?? ''));
     if (!challenge) return Response.json({ error: 'expired', error_description: 'This sign-in has expired. Go back to the app and connect again.' }, { status: 404, headers: cors });
-    return Response.json({ client_name: challenge.clientName, logo_uri: challenge.logoUri ?? null, client_uri: challenge.clientUri ?? null, redirect_host: challenge.redirectHost, login_hint: challenge.hint ?? null }, { headers: cors });
+    // client_id is public (for a web app, its Client ID Metadata Document's address). The gateway
+    // matches it against the person's own connected apps to skip consent for an app they already
+    // connected; a look-alike app has a different client id, so it is always asked about.
+    return Response.json({ client_id: challenge.oauthRequest.clientId, client_name: challenge.clientName, logo_uri: challenge.logoUri ?? null, client_uri: challenge.clientUri ?? null, redirect_host: challenge.redirectHost, login_hint: challenge.hint ?? null }, { headers: cors });
   }
   if (url.pathname === '/authorize/account/link' && request.method === 'GET') {
     // The sign-in email's button. It only hands the token hash to the gateway, which asks before

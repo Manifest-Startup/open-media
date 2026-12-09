@@ -121,3 +121,43 @@ export function normalizeRecoveryCode(value: string): string {
   const raw = value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
   return raw.match(/.{1,4}/g)?.join('-') ?? '';
 }
+
+// ─── Fewer steps for people who come back ────────────────────────────────────
+
+/** How the person last signed in on this browser: a hint, never a secret (it holds no account data). */
+export type SignInMethod = 'passkey' | 'email' | 'password';
+
+export const lastSignInMethodKey = 'openmedia.signin.last-method';
+
+export function readLastSignInMethod(storage: Pick<Storage, 'getItem'> | undefined): SignInMethod | undefined {
+  try {
+    const value = storage?.getItem(lastSignInMethodKey);
+    return value === 'passkey' || value === 'email' || value === 'password' ? value : undefined;
+  } catch { return undefined; }
+}
+
+export function rememberSignInMethod(storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined, method: SignInMethod | undefined): void {
+  try {
+    if (method) storage?.setItem(lastSignInMethodKey, method);
+    else storage?.removeItem(lastSignInMethodKey);
+  } catch { /* private mode: the next sign-in just asks for a tap */ }
+}
+
+/**
+ * Opens the passkey sheet as soon as the page loads, without a tap on "Continue with passkey", for
+ * people whose last sign-in here was a passkey. Never when the page came back with an error or an
+ * email link to finish, so nothing pops up over what they came to do.
+ */
+export function openPasskeyAtOnce(state: { lastMethod?: SignInMethod; passkeysAvailable: boolean; error?: string }): boolean {
+  return state.passkeysAvailable && state.lastMethod === 'passkey' && !state.error;
+}
+
+/**
+ * Whether this account already connected this exact app, so the consent screen can be skipped.
+ * It matches the app's client id, never its name: an app that copies another's name and icon has a
+ * different client id, so its consent screen is always shown.
+ */
+export function alreadyConnected(apps: ReadonlyArray<{ client_id?: unknown }> | undefined, clientId: string | undefined): boolean {
+  if (!clientId || !apps) return false;
+  return apps.some((app) => typeof app.client_id === 'string' && app.client_id === clientId);
+}

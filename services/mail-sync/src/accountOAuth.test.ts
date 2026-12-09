@@ -89,7 +89,7 @@ test('a web app identified by a Client ID Metadata Document is sent to the sign-
   // What the gateway shows: the app's public name and icon, and the pre-filled email.
   const info = (await handleAccountAuthorization(new Request(`https://api.openmedia.site/authorize/account/request?challenge=${id}`), env))!;
   assert.equal(info.headers.get('access-control-allow-origin'), 'https://openmedia.site');
-  assert.deepEqual(await info.json(), { client_name: 'Manifest', logo_uri: 'https://manifeststartup.com/icon.png', client_uri: null, redirect_host: 'manifeststartup.com', login_hint: 'ana@example.test' });
+  assert.deepEqual(await info.json(), { client_id: clientId, client_name: 'Manifest', logo_uri: 'https://manifeststartup.com/icon.png', client_uri: null, redirect_host: 'manifeststartup.com', login_hint: 'ana@example.test' });
   assert.equal((await handleAccountAuthorization(new Request(`https://api.openmedia.site/authorize/account/request?challenge=${'0'.repeat(64)}`), env))!.status, 404);
 });
 
