@@ -17,15 +17,17 @@ Each report follows [TEMPLATE.md](TEMPLATE.md). The core of each report is a **r
 | Connection | Kind | Report | Status | Last reviewed |
 |---|---|---|---|---|
 | LinkedIn | Posting (official OAuth API) | [linkedin.md](linkedin.md) | Live since 2026-11-25 | 2026-11-25 |
-| X | Posting (official OAuth API) | Not yet written | Built, off (no app) | |
-| Threads | Posting (official OAuth API) | Not yet written | Built, off (no app) | |
-| Instagram | Posting (official OAuth API) | Not yet written | Built, off (no app) | |
-| Facebook Pages | Posting (official OAuth API) | Not yet written | Built, off (no app) | |
-| Bluesky | Open network (AT Protocol): read and post | Not yet written | Built | |
-| Mastodon | Open network (ActivityPub): read and post | Not yet written | Built | |
-| Nostr | Open network: read and post | Not yet written | Built | |
+| X | Posting (official OAuth API) | [x.md](x.md) | Built, off (no app) | 2026-12-08 |
+| Threads | Posting (official OAuth API) | [threads.md](threads.md) | Built, off (no app) | 2026-12-08 |
+| Instagram | Posting (official OAuth API) | [instagram.md](instagram.md) | Built, off (no app) | 2026-12-08 |
+| Facebook Pages | Posting (official OAuth API) | [facebook.md](facebook.md) | Built, off (no app) | 2026-12-08 |
+| Bluesky | Open network (AT Protocol): read and post | [bluesky.md](bluesky.md) | Built | 2026-12-08 |
+| Mastodon | Open network (ActivityPub): read and post | [mastodon.md](mastodon.md) | Built | 2026-12-08 |
+| Nostr | Open network: read and post | [nostr.md](nostr.md) | Built | 2026-12-08 |
 | Farcaster, Lens, Hive, DeSo | Open networks: read and post | Not yet written | Live | |
-| Email (Gmail, Outlook, iCloud, IMAP) | Mail sync and send | Not yet written | Live | |
+| Gmail | Mail sync and send (Gmail API, official OAuth) | [gmail.md](gmail.md) | Built, off (no app) | 2026-12-08 |
+| Outlook | Mail sync and send (Microsoft Graph, official OAuth) | [outlook.md](outlook.md) | Built, off (no app) | 2026-12-08 |
+| Email over IMAP and POP (any provider, including iCloud) | Mail sync and send | Not yet written | Live | |
 | Messaging bridges (WhatsApp, Signal, Telegram and others) | Chat bridges (ADR 0011) | Not yet written | Opt-in | |
 | Manifest | Connected app (ADR 0041) | Not yet written | Live | |
 | ONDC | Seller app (ADR 0015) | Not yet written | Phase 1 | |

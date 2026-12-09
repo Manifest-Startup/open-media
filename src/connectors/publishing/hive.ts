@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
-import { deviceSecretStorage } from '../../auth/supabase';
+import { networkSecretStorage as deviceSecretStorage } from '../../auth/networkSecretStorage';
 import { hivePermlink } from '../../domain/crossPosting';
 import { hiveAuthBroadcast, HiveAuthSession, hiveAuthLogin } from './hiveAuth';
 import { InteractionTarget } from '../../domain/postInteractions';

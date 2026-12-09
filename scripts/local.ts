@@ -29,7 +29,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mailService = join(root, 'services', 'mail-sync');
 const localDir = join(root, '.local');
 const appURL = 'http://localhost:8081';
-const apiURL = 'http://127.0.0.1:8787';
+// OPEN_MEDIA_API_PORT moves the API when another local app already uses 8787.
+const apiPort = Number(process.env.OPEN_MEDIA_API_PORT) || 8787;
+const apiURL = `http://127.0.0.1:${apiPort}`;
 const inboxURL = 'http://127.0.0.1:54324';
 // A made-up person's portfolio site (services/mail-sync/fixtures/portfolio), for trying profile import.
 const samplePortfolioURL = 'http://127.0.0.1:8095';
@@ -95,6 +97,7 @@ async function main() {
     // (SameSite=Lax) comes with the gateway's final post. Production: openmedia.site and api.openmedia.site.
     `SIGN_IN_GATEWAY_URL=${appURL.replace('localhost', '127.0.0.1')}/signin`,
     `EVENTS_PUBLIC_ORIGIN=${apiURL}`,
+    `PORT=${apiPort}`,
     'MAIL_ALLOW_LOCAL_SERVERS=true',
     // Lets profile import read the sample portfolio on localhost. Production never sets it.
     'PROFILE_IMPORT_ALLOW_LOCAL=true',

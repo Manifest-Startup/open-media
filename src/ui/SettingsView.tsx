@@ -5,7 +5,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react
 import { Text, TextInput } from './Text';
 
 import { applyContactCleanup, scanDeviceContacts } from '../contacts/deviceContacts';
-import { ConnectedMailAccount, MailAccountConfiguration, MailProtocol, connectMailAccount, disconnectMailAccount, listMailAccounts, syncMailAccount } from '../connectors/mailApiConnector';
+import { ConnectedMailAccount, MailAccountConfiguration, MailOAuthProvider, MailProtocol, connectMailAccount, disconnectMailAccount, listMailAccounts, mailOAuthAvailability, syncMailAccount } from '../connectors/mailApiConnector';
+import type { ApprovalPrompt } from '../connectors/publishing/types';
 import { DetectedMailProvider, detectMailProvider } from '../connectors/mailAutoconfig';
 import { ContactCleanupSuggestion } from '../domain/contactCleaning';
 import { defaultSmtpPort, MailProviderPreset, SmtpSecurity } from '../domain/mailPresets';
@@ -71,6 +72,10 @@ export function SettingsView({ onClose, onMailSynced, focus }: SettingsViewProps
   const [mailBusy, setMailBusy] = useState(false);
   const [mailError, setMailError] = useState('');
   const [confirmRemove, setConfirmRemove] = useState<string>();
+  const [oauthProviders, setOAuthProviders] = useState<MailOAuthProvider[]>([]);
+  const [oauthBusy, setOAuthBusy] = useState<MailOAuthProvider>();
+  const [oauthPrompt, setOAuthPrompt] = useState<ApprovalPrompt>();
+  const oauthAbort = useRef<AbortController | undefined>(undefined);
   const [syncedCounts, setSyncedCounts] = useState<Record<string, number>>({});
   const [contactSuggestions, setContactSuggestions] = useState<ContactCleanupSuggestion[]>([]);
   const [contactsBusy, setContactsBusy] = useState(false);
@@ -82,6 +87,36 @@ export function SettingsView({ onClose, onMailSynced, focus }: SettingsViewProps
     listMailAccounts().then((accounts) => active && setMailAccounts(accounts)).catch((error) => active && setMailError(error instanceof Error ? error.message : 'Could not load connected mailboxes.'));
     return () => { active = false; };
   }, []);
+
+  // Gmail and Outlook can be connected by signing in (ADR 0047) once the server's apps are set up.
+  useEffect(() => {
+    let active = true;
+    mailOAuthAvailability().then((status) => active && setOAuthProviders((['gmail', 'outlook'] as const).filter((provider) => status[provider])));
+    return () => { active = false; oauthAbort.current?.abort(); };
+  }, []);
+
+  const signInWith = async (provider: MailOAuthProvider) => {
+    oauthAbort.current?.abort();
+    const controller = new AbortController();
+    oauthAbort.current = controller;
+    setOAuthBusy(provider);
+    setMailError('');
+    try {
+      // Loaded on demand: PKCE hashing isn't needed until someone signs in.
+      const { connectMailWithOAuth } = await import('../connectors/mailOAuthFlow');
+      const hint = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(mailForm?.email.trim() ?? '') ? mailForm!.email.trim() : undefined;
+      const account = await connectMailWithOAuth(provider, { loginHint: hint, showApproval: setOAuthPrompt, signal: controller.signal });
+      setMailAccounts((current) => [account, ...current.filter((item) => item.id !== account.id)]);
+      setMailForm(undefined);
+      const messages = await syncMailAccount(account.id);
+      setSyncedCounts((current) => ({ ...current, [account.id]: messages.length }));
+      onMailSynced();
+    } catch (error) {
+      if (!controller.signal.aborted) setMailError(error instanceof Error ? error.message : 'Could not connect this mailbox.');
+    } finally {
+      if (oauthAbort.current === controller) { setOAuthBusy(undefined); setOAuthPrompt(undefined); }
+    }
+  };
 
   // Detect the provider (including custom domains via MX) shortly after the address is typed.
   const formEmail = mailForm?.email.trim().toLowerCase() ?? '';
@@ -186,7 +221,8 @@ export function SettingsView({ onClose, onMailSynced, focus }: SettingsViewProps
   const statusFor = (account: ConnectedMailAccount) => {
     const count = syncedCounts[account.id];
     const synced = count == null ? '' : ` · ${count} ${count === 1 ? 'message' : 'messages'} synced`;
-    return `${account.canSend ? 'Receive and reply' : 'Receive only'}${synced}`;
+    const via = account.protocol === 'gmail' ? ' · Connected with your Google account' : account.protocol === 'outlook' ? ' · Connected with your Microsoft account' : '';
+    return `${account.canSend ? 'Receive and reply' : 'Receive only'}${via}${synced}`;
   };
   const missing = mailForm ? missingFields(mailForm) : [];
   const serversCollapsed = Boolean(detected) && !showServers && !mailForm?.serversEdited;
@@ -199,6 +235,26 @@ export function SettingsView({ onClose, onMailSynced, focus }: SettingsViewProps
           <Text style={styles.title}>Add email account</Text>
         </View>
         <Text style={styles.sectionCopy}>Connect any mailbox. Its email appears in Messages and you can reply from there.</Text>
+        {oauthProviders.length ? <View style={styles.oauthGroup}>
+          {oauthProviders.map((provider) => {
+            const label = provider === 'gmail' ? 'Connect Gmail' : 'Connect Outlook';
+            const detail = provider === 'gmail' ? 'Sign in with your Google account · Gmail and Google Workspace' : 'Sign in with your Microsoft account · Outlook, Hotmail, Live and Microsoft 365';
+            const suggested = detected?.preset.id === (provider === 'gmail' ? 'gmail' : 'outlook');
+            return (
+              <Pressable key={provider} accessibilityRole="button" accessibilityLabel={`${label}, ${detail}`} disabled={Boolean(oauthBusy)} onPress={() => { void signInWith(provider); }} style={[styles.oauthButton, suggested && styles.oauthSuggested, oauthBusy && oauthBusy !== provider && styles.primaryDisabled]}>
+                {oauthBusy === provider ? <Loader color={colors.text} /> : <Ionicons name="mail-outline" size={18} color={colors.text} />}
+                <View style={styles.rowCopy}><Text style={styles.rowTitle}>{label}</Text><Text style={styles.rowDetail}>{detail}</Text></View>
+              </Pressable>
+            );
+          })}
+          {oauthPrompt ? <View accessibilityLiveRegion="polite" style={styles.note}>
+            <Text style={styles.noteTitle}>{oauthPrompt.title}</Text>
+            <Text style={styles.noteText}>{oauthPrompt.message}</Text>
+            {Platform.OS === 'web' ? <Pressable accessibilityRole="link" onPress={() => { window.open(oauthPrompt.url, 'open-media-oauth', 'popup,width=520,height=720'); }}><Text style={styles.link}>Window didn’t open? Open it here</Text></Pressable> : null}
+            <Pressable accessibilityRole="button" onPress={() => { oauthAbort.current?.abort(); oauthAbort.current = undefined; setOAuthBusy(undefined); setOAuthPrompt(undefined); }}><Text style={styles.link}>Cancel</Text></Pressable>
+          </View> : null}
+          <Text style={styles.groupLabel}>Or use an app password</Text>
+        </View> : null}
             <Field label="Email address" value={mailForm?.email ?? ''} onChangeText={(email) => setMailForm((current) => current && withEmail(current, email))} autoCapitalize="none" autoComplete="email" keyboardType="email-address" placeholder="you@example.com" />
             {detecting ? <Text style={styles.hint}>Looking up mail settings…</Text> : null}
             {detected ? <View style={styles.note}>
@@ -285,13 +341,13 @@ export function SettingsView({ onClose, onMailSynced, focus }: SettingsViewProps
         ))}
         <Pressable accessibilityRole="button" onPress={openForm} style={[styles.row, mailAccounts.length > 0 && styles.rowDivider]}>
           <View style={styles.rowIcon}><Ionicons name="add" size={20} color={colors.text} /></View>
-          <View style={styles.rowCopy}><Text style={styles.rowTitle}>Add email account</Text><Text style={styles.rowDetail}>Gmail, iCloud, Yahoo, Fastmail, Zoho, or any IMAP/SMTP provider</Text></View>
+          <View style={styles.rowCopy}><Text style={styles.rowTitle}>Add email account</Text><Text style={styles.rowDetail}>Gmail, Outlook, iCloud, Yahoo, Fastmail, Zoho, or any IMAP/SMTP provider</Text></View>
           <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
         </Pressable>
       </View>
       {mailBusy && !mailForm ? <Loader style={styles.inlineSpinner} color={colors.text} /> : null}
       {mailError && !mailForm ? <Text accessibilityRole="alert" style={styles.error}>{mailError}</Text> : null}
-      <Text style={styles.footnote}>Passwords are encrypted by the mail service and never stored in the app.</Text>
+      <Text style={styles.footnote}>Passwords and sign-ins are encrypted by the mail service and never stored in the app.</Text>
       </SettingAnchor>
 
       {Platform.OS !== 'web' ? <SettingAnchor id="device-contacts">
@@ -391,5 +447,8 @@ function createStyles(colors: ThemeColors) {
     primary: { marginTop: 12, minHeight: 50, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill, backgroundColor: colors.text },
     primaryDisabled: { opacity: 0.35 },
     primaryText: { color: colors.surface, fontSize: 15, fontWeight: '800' },
+    oauthGroup: { marginTop: 16, gap: 10 },
+    oauthButton: { minHeight: 56, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+    oauthSuggested: { borderColor: colors.text, borderWidth: 1.5 },
   });
 }

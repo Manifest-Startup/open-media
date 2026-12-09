@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getRandomValues } from 'expo-crypto';
 
-import { deviceSecretStorage } from '../../auth/supabase';
+import { networkSecretStorage as deviceSecretStorage } from '../../auth/networkSecretStorage';
 import { mastodonServer } from '../../domain/openNetworkPosts';
 import { newOAuthState, oauthRedirectURI, runOAuthWindow } from './oauthWindow';
 import { NetworkAccount, PublishingConnector, PublishingError } from './types';

@@ -1,5 +1,5 @@
 import { attachmentPath } from './mailMedia.js';
-import { MailAccountInput, PublicMailAccount, StoredMailAccount, StoredPeople, SyncedMessage } from './types.js';
+import { MailAccountInput, MailProtocol, PublicMailAccount, StoredMailAccount, StoredPeople, SyncedMessage } from './types.js';
 
 const bucket = 'mail-attachments';
 
@@ -7,7 +7,7 @@ interface AccountRow {
   id: string;
   user_id: string;
   email: string;
-  protocol: 'imap' | 'pop3';
+  protocol: MailProtocol;
   host: string;
   port: number;
   secure: boolean;
@@ -22,7 +22,7 @@ interface AccountRow {
 interface AccountListRow {
   id: string;
   email: string;
-  protocol: 'imap' | 'pop3';
+  protocol: MailProtocol;
   status: 'connected' | 'error';
   can_send: boolean;
 }
@@ -78,6 +78,11 @@ export class SupabaseRestRepository {
   async listAccounts(_userId: string): Promise<PublicMailAccount[]> {
     const rows = await this.rpc<AccountListRow[]>('open_media_list_mail_accounts', {});
     return rows.map((row) => ({ id: row.id, email: row.email, protocol: row.protocol, status: row.status, canSend: row.can_send }));
+  }
+
+  /** Stores a refreshed OAuth secret (Gmail, Outlook). False when the mailbox isn't this person's OAuth mailbox. */
+  async updateSecret(accountId: string, encryptedSecret: string): Promise<boolean> {
+    return await this.rpc<boolean>('open_media_update_mail_secret', { p_account_id: accountId, p_encrypted_secret: encryptedSecret });
   }
 
   async deleteAccount(userId: string, accountId: string): Promise<boolean> {

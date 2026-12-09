@@ -17,6 +17,20 @@ This checklist defines “production ready” for the current onboarding private
 - [x] Local browser flow: magic-link onboarding, callback cleanup, profile creation, profile search, direct conversation, send, realtime receive, account export, and responsive layout.
 - [x] Latest signed iOS Store build finished successfully: build 9, EAS `f5916bd3-c316-487a-bbed-f6085bc38fcc`.
 
+## Remaining connectors ready for customers (ADR 0047, ADR 0033; built 2026-12-08, not deployed)
+
+Built and tested on branch `feat/connectors-ready`: Gmail and Outlook sign-in (Gmail API, Microsoft Graph), Meta data-deletion and deauthorize callbacks, X and Facebook revoke on disconnect, Facebook Page choice, Threads/Instagram 60-day token refresh, Threads publish wait, X without `like.write`, open-network sessions encrypted on web, privacy page section for connected email (Google Limited Use). Compliance reports: `docs/compliance/` (x, threads, instagram, facebook, bluesky, mastodon, nostr, gmail, outlook).
+
+Each connector turns on by itself in the app as soon as its two Worker secrets exist (`/v1/social/status`, `/v1/mail-oauth/status`). Owner steps, in order of effort:
+
+- [ ] Owner: merge, apply `20261208120000_mail_oauth_accounts.sql` (`npx supabase db push --linked` after a dry run), `npm run deploy` from a clean checkout. Approve the privacy page's new "Connected email" wording first.
+- [ ] Outlook: Microsoft Entra app registration (personal + work accounts), web redirect `https://api.openmedia.site/v1/mail-oauth/outlook/callback`, delegated `offline_access User.Read Mail.Read Mail.Send`, a client secret; publisher verification (Partner One ID + verified domain). Then `npx wrangler secret put MICROSOFT_MAIL_CLIENT_ID` and `MICROSOFT_MAIL_CLIENT_SECRET`.
+- [ ] Gmail: Google Cloud project, OAuth client (web), redirect `https://api.openmedia.site/v1/mail-oauth/gmail/callback`, consent screen with `gmail.readonly` + `gmail.send`, privacy URL `https://openmedia.site/privacy`, domain verification, restricted-scope verification and the annual CASA assessment (until verified, only up to 100 listed test users can connect). Then `GOOGLE_MAIL_CLIENT_ID` and `GOOGLE_MAIL_CLIENT_SECRET`.
+- [ ] Threads / Instagram / Facebook: Meta apps with redirects `https://api.openmedia.site/v1/social/{threads|instagram|facebook}/callback`, data deletion URL `https://api.openmedia.site/v1/social/{network}/data-deletion`, deauthorize URL `https://api.openmedia.site/v1/social/{network}/deauthorize`; Business Verification; App Review screencasts per permission. Then `THREADS_APP_ID/SECRET`, `INSTAGRAM_APP_ID/SECRET`, `FACEBOOK_APP_ID/SECRET`.
+- [ ] X: developer app (OAuth 2.0, confidential client), redirect `https://api.openmedia.site/v1/social/x/callback`, scopes `tweet.read tweet.write users.read offline.access`, pay-per-use credit for `POST /2/tweets`. Then `X_CLIENT_ID` and `X_CLIENT_SECRET`.
+- Local try-out with your own apps: export the same variable names before `npm run local` (and `OPEN_MEDIA_API_PORT=8797` if another app holds 8787).
+- Known, not fixed here: two tests fail on `main` too (`emailBody.test.ts` "long lines … stay fast" is timing-sensitive under load; `profileImport.test.ts` LinkedIn PDF fixture). Remaining compliance gaps (delete copies on Bluesky/Mastodon/Nostr, Report/Block on web, Threads emoji length, NIP-65 relays, agent `send_email` approval, provider-side deletes not mirrored) are listed in each report.
+
 ## App integrations: Manifest (ADR 0041; built, not deployed)
 
 - [x] Branch `feat/manifest-integration`: `npm run check` and `npm run test:db` pass, and the flow ran against the local stack (context, idempotent send, streamed MP4 upload, publish, like, comment, app feed, deletion, webhook drain).

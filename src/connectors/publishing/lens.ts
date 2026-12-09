@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { deviceSecretStorage } from '../../auth/supabase';
+import { networkSecretStorage as deviceSecretStorage } from '../../auth/networkSecretStorage';
 import { CrossPostContent } from '../../domain/crossPosting';
 import { isPubliclyReachableUrl } from '../../domain/postVideo';
 import { NetworkAccount, PublishingConnector, PublishingError } from './types';

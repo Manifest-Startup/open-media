@@ -3,6 +3,8 @@ import { storedMailFromRows } from '../domain/emailNormalization';
 import { SmtpSecurity } from '../domain/mailPresets';
 
 export type MailProtocol = 'imap' | 'pop3';
+/** Mailboxes connected by signing in with the provider (ADR 0047) instead of an app password. */
+export type MailOAuthProvider = 'gmail' | 'outlook';
 
 export interface MailAccountConfiguration {
   email: string;
@@ -19,7 +21,7 @@ export interface MailAccountConfiguration {
 export interface ConnectedMailAccount {
   id: string;
   email: string;
-  protocol: MailProtocol;
+  protocol: MailProtocol | MailOAuthProvider;
   status: 'connected' | 'syncing' | 'error';
   canSend: boolean;
 }
@@ -60,6 +62,29 @@ export interface OutgoingMail {
 
 export async function connectMailAccount(configuration: MailAccountConfiguration): Promise<ConnectedMailAccount> {
   return await request<ConnectedMailAccount>('/v1/mail-accounts', { method: 'POST', body: configuration }, 'The mail server rejected this account.');
+}
+
+let oauthStatus: Promise<Partial<Record<MailOAuthProvider, boolean>>> | undefined;
+
+/** Which providers this server can sign in with. Cached; a failed check is retried next time. */
+export function mailOAuthAvailability(): Promise<Partial<Record<MailOAuthProvider, boolean>>> {
+  if (!apiConfigured()) return Promise.resolve({});
+  oauthStatus ??= fetch(`${getAPIURL()}/v1/mail-oauth/status`)
+    .then((response) => (response.ok ? response.json() as Promise<Partial<Record<MailOAuthProvider, boolean>>> : {}))
+    .catch(() => { oauthStatus = undefined; return {}; });
+  return oauthStatus;
+}
+
+/** Step 1: the provider's consent page, with a PKCE challenge from this device. */
+export async function startMailOAuth(provider: MailOAuthProvider, input: { state: string; challenge: string; loginHint?: string }): Promise<string> {
+  const { url } = await request<{ url: string }>(`/v1/mail-oauth/${provider}/authorize`, { method: 'POST', body: input }, 'Could not start signing in.');
+  return url;
+}
+
+/** Step 2: hands the code and verifier to the server, which keeps the mailbox connected. */
+export async function finishMailOAuth(provider: MailOAuthProvider, input: { code: string; verifier: string }): Promise<ConnectedMailAccount> {
+  const account = await request<ConnectedMailAccount>(`/v1/mail-oauth/${provider}/token`, { method: 'POST', body: input }, 'Signing in didn’t finish. Try again.');
+  return { ...account, canSend: Boolean(account.canSend) };
 }
 
 export async function listMailAccounts(): Promise<ConnectedMailAccount[]> {

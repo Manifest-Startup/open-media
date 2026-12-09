@@ -2,7 +2,7 @@ import { getRandomValues } from 'expo-crypto';
 import QRCode from 'qrcode';
 import { Platform } from 'react-native';
 
-import { deviceSecretStorage } from '../../auth/supabase';
+import { networkSecretStorage as deviceSecretStorage } from '../../auth/networkSecretStorage';
 import { bech32Encode, fromHexString, NostrEvent, nostrProfileFromEvent, nostrTags, toHexString } from '../../domain/openNetworkPosts';
 import { nostrPublicKeyFor, signNostrEvent, UnsignedNostrEvent, verifyNostrEvent } from '../nostrEvent';
 import { defaultNostrRelays, publishNostr, queryNostr, subscribeNostr } from '../nostrRelays';
