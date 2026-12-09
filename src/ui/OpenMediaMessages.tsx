@@ -1,7 +1,7 @@
 import Ionicons from "./Icon";
 import { useThemedStyles } from './useThemedStyles';
 import { memo, PropsWithChildren, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Image, Keyboard, LayoutChangeEvent, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, StyleProp, StyleSheet, TextStyle, View, ViewStyle, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Animated, AppState, Easing, Image, Keyboard, LayoutChangeEvent, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, StyleProp, StyleSheet, TextStyle, View, ViewStyle, useWindowDimensions } from "react-native";
 import { Loader } from "./Loader";
 import { PullToRefresh } from "./PullToRefresh";
 import { SwipeToToggleRead } from "./SwipeToToggleRead";
@@ -34,7 +34,8 @@ import { AiThinking } from "./AiThinking";
 import { jumboEmojiCount, mediaPreview, parseMessageMedia } from "../domain/messageMedia";
 import { lazyComponent, whenIdle } from "./lazyComponent";
 import { JumboEmoji, MessageMediaView } from "./MessageMediaView";
-import { lightHaptic, mediumHaptic, selectionHaptic } from "./haptics";
+import { mediumHaptic, receivedHaptic, selectionHaptic, sentHaptic } from "./haptics";
+import { messageTones, preloadMessageTones } from "./messageSounds";
 import { AppContextChip } from "./AppContextChip";
 
 interface Props {
@@ -166,6 +167,7 @@ export function OpenMediaMessages({
   const thread = threadFullScreen && selected ? (
       <MessageThread
         key={selected.id}
+        visible={shown}
         conversation={selected}
         blockedUserIds={blockedUserIds}
         onBack={() => setSelectedId(undefined)}
@@ -343,6 +345,7 @@ export function OpenMediaMessages({
           ) : selected ? (
             <MessageThread
               key={selected.id}
+              visible={shown}
               conversation={selected}
               blockedUserIds={blockedUserIds}
               focusOnOpen={selected.id === selectedId}
@@ -514,6 +517,7 @@ const noChannels: Conversation[] = [];
 
 function MessageThread({
   conversation,
+  visible = true,
   blockedUserIds,
   onBack,
   focusOnOpen,
@@ -524,6 +528,8 @@ function MessageThread({
   onReport,
 }: {
   conversation: Conversation;
+  /** False while Messages stays mounted behind another screen: then nothing chimes. */
+  visible?: boolean;
   blockedUserIds: string[];
   onBack?: () => void;
   ask?: { text: string; at: number };
@@ -618,11 +624,13 @@ function MessageThread({
     sentBodies.add(item.body);
     setReplyTo(undefined);
     setPending((items) => [...items, item]);
+    // A soft tap and a quiet pop as it leaves (phones only; ring/silent switch respected).
+    sentHaptic();
+    messageTones.sent();
     deliver(item);
   };
   const submit = () => {
     if (!body.trim()) return;
-    lightHaptic();
     send(body.trim());
     setBody("");
   };
@@ -677,6 +685,19 @@ function MessageThread({
   const sentBodies = useRef(new Set<string>()).current;
   const arrives = (message: Message) =>
     !reduceMotion && !openedWith.has(message.id) && !(message.direction === "outbound" && sentBodies.has(message.body.trim()));
+  // Someone writing while you look at the chat: a faint tick and a two-note chime. Never for the
+  // history that was there when the chat opened, and only once per new message.
+  const heard = useRef(new Set(openedWith)).current;
+  useEffect(preloadMessageTones, []);
+  useEffect(() => {
+    const fresh = conversation.messages.filter((message) => message.direction !== "outbound" && !heard.has(message.id));
+    fresh.forEach((message) => heard.add(message.id));
+    if (fresh.length && visible && AppState.currentState === "active") {
+      receivedHaptic();
+      messageTones.received();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversation.messages]);
   const scrolledOnce = useRef(false);
   const { inputHeight, fitComposer } = useComposerHeight(composerInput, body);
   const [focused, setFocused] = useState(false);
@@ -1114,6 +1135,11 @@ conversation.messages.length || waiting.length ? (
               accessibilityHint={Platform.OS === "web" ? "Enter sends; Shift+Enter adds a line" : undefined}
               maxLength={8000}
               multiline
+              // The keyboard's own word suggestions, autocorrect and Apple's writing tools stay on.
+              autoCorrect
+              spellCheck
+              autoCapitalize="sentences"
+              smartInsertDelete
               value={body}
               onChangeText={setBody}
               onKeyPress={onComposerKey}
