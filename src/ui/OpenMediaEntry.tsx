@@ -7,6 +7,7 @@ import { Text, TextInput } from './Text';
 
 import { authenticatorStepFactor, completeAuthenticatorStep, completePasskeyStep, completeRecoveryCodeStep, confirmSignUp, forgetPendingPasswordReset, passwordResetWaitingForPasskey, passkeyStepNeeded, passkeysSupportedHere, resetPasswordWithCode, sendPasswordResetCode, signInWithPassword, signUpWithPassword } from '../auth/accountSecurity';
 import { passwordProblem } from '../domain/passwordRules';
+import { communityRulesUrl, termsUrl, zeroToleranceLine } from '../domain/terms';
 import { completeHandedOffSignIn, completeSignInURL, getSupabaseClient, localAutoSignInAvailable, sendSignInLink, signInEmailHasCode, SignInHandedOff, signOut, verifySignInCode, waitForLocalSignIn } from '../auth/supabase';
 import { getCurrentProfile, OpenMediaProfile, saveCurrentProfile } from '../data/openMediaService';
 import { clearLaunchCache, readLaunchCache, writeLaunchCache } from '../data/launchCache';
@@ -237,6 +238,22 @@ function PublicFeed({ lenses, onPosts, onDevelopers }: { lenses: ReturnType<type
 
 type SignInMode = 'password' | 'code';
 
+/**
+ * Creating an account needs explicit agreement to the terms and community rules (App Store Review
+ * Guideline 1.2): an unticked box, and the button stays off until it is ticked.
+ */
+function TermsAgreement({ agreed, onChange, newAccount }: { agreed: boolean; onChange: (agreed: boolean) => void; newAccount: boolean }) {
+  const { colors } = useOpenMediaTheme(); const styles = createStyles(colors);
+  const open = (url: string) => { Linking.openURL(url).catch(() => undefined); };
+  return <View style={styles.terms}>
+    <Text style={styles.termsStrong}>{zeroToleranceLine}</Text>
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} accessibilityLabel={`I agree to the Terms of Use and Community Rules. ${zeroToleranceLine}`} onPress={() => onChange(!agreed)} style={styles.termsRow}>
+      <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={22} color={colors.text} />
+      <Text style={styles.termsText}>I agree to the <Text accessibilityRole="link" onPress={() => open(termsUrl)} style={styles.termsLink}>Terms of Use</Text> and <Text accessibilityRole="link" onPress={() => open(communityRulesUrl)} style={styles.termsLink}>Community Rules</Text>{newAccount ? '' : ' (needed if this email makes a new account)'}. Objectionable content and abusive users are removed, and reports are reviewed within 24 hours.</Text>
+    </Pressable>
+  </View>;
+}
+
 /** Sign in with a password (default) or an email code, or create an account (ADR 0034). */
 function SignInScreen(props: { error: string; onError: (value: string) => void; onBack: () => void; onMatrixDemo?: () => void }) {
   const [mode, setMode] = useState<SignInMode>('password');
@@ -250,6 +267,8 @@ function SignInScreen(props: { error: string; onError: (value: string) => void; 
 function EmailCodeSignIn({ error, onError, onBack, onMatrixDemo, initialEmail, onUsePassword }: { error: string; onError: (value: string) => void; onBack: () => void; onMatrixDemo?: () => void; initialEmail: string; onUsePassword: () => void }) {
   const { colors } = useOpenMediaTheme(); const styles = createStyles(colors);
   const [email, setEmail] = useState(initialEmail); const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false);
+  // An email code also creates an account for a new address, so it needs the same agreement.
+  const [agreed, setAgreed] = useState(false);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const validCode = /^\d{6,10}$/.test(code.replace(/\s+/g, ''));
   const hasCode = signInEmailHasCode();
@@ -308,8 +327,9 @@ function EmailCodeSignIn({ error, onError, onBack, onMatrixDemo, initialEmail, o
         {hasCode ? <><Text style={styles.label}>Code from the email</Text><TextInput accessibilityLabel="Sign-in code" autoComplete="one-time-code" textContentType="oneTimeCode" keyboardType="number-pad" inputMode="numeric" maxLength={12} returnKeyType="go" onSubmitEditing={validCode && !busy ? submitCode : undefined} value={code} onChangeText={(value) => setCode(value.replace(/[^\d\s]/g, ''))} placeholder="123456" placeholderTextColor={colors.textTertiary} style={[styles.input, styles.codeInput]} />
         <Pressable accessibilityRole="button" disabled={busy || !validCode} onPress={submitCode} style={[styles.primary, (busy || !validCode) && styles.disabled]}>{busy ? <Loader color={colors.surface} /> : <Text style={styles.primaryText}>Sign in with code</Text>}</Pressable></> : null}
         <View style={styles.inlineActions}><Pressable accessibilityRole="button" disabled={busy} onPress={sendLink}><Text style={styles.textButton}>{hasCode ? 'Send a new code' : 'Send a new link'}</Text></Pressable><Pressable accessibilityRole="button" disabled={busy} onPress={() => { setSent(false); setCode(''); onError(''); }}><Text style={styles.textButton}>Use a different email</Text></Pressable></View></>
-      : <><Text style={styles.label}>Email</Text><TextInput accessibilityLabel="Email" autoCapitalize="none" autoComplete="email" keyboardType="email-address" returnKeyType="send" onSubmitEditing={validEmail && !busy ? sendLink : undefined} value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={colors.textTertiary} style={styles.input} />
-        <Pressable accessibilityRole="button" disabled={busy || !validEmail} onPress={sendLink} style={[styles.primary, (busy || !validEmail) && styles.disabled]}>{busy ? <Loader color={colors.surface} /> : <Text style={styles.primaryText}>Continue with email</Text>}</Pressable>
+      : <><Text style={styles.label}>Email</Text><TextInput accessibilityLabel="Email" autoCapitalize="none" autoComplete="email" keyboardType="email-address" returnKeyType="send" onSubmitEditing={validEmail && agreed && !busy ? sendLink : undefined} value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={colors.textTertiary} style={styles.input} />
+        <TermsAgreement agreed={agreed} onChange={setAgreed} newAccount={false} />
+        <Pressable accessibilityRole="button" disabled={busy || !validEmail || !agreed} onPress={sendLink} style={[styles.primary, (busy || !validEmail || !agreed) && styles.disabled]}>{busy ? <Loader color={colors.surface} /> : <Text style={styles.primaryText}>Continue with email</Text>}</Pressable>
         <View style={styles.inlineActions}>{hasCode ? <Pressable accessibilityRole="button" disabled={!validEmail} onPress={() => { onError(''); setSent(true); }}><Text style={[styles.textButton, !validEmail && styles.disabled]}>I already have a code</Text></Pressable> : <View />}<Pressable accessibilityRole="button" onPress={onUsePassword}><Text style={styles.textButton}>Use a password instead</Text></Pressable></View></>}
     {error ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text> : null}
     {onMatrixDemo ? <><View style={styles.divider}><View style={styles.dividerLine} /><Text style={styles.dividerText}>OR</Text><View style={styles.dividerLine} /></View><Pressable accessibilityRole="button" onPress={onMatrixDemo} style={styles.secondary}><Text style={styles.secondaryText}>Try the local Matrix sandbox</Text></Pressable></> : null}
@@ -348,6 +368,7 @@ function PasswordSignIn({ error, onError, onBack, onMatrixDemo, email, onEmail, 
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [codeSentAt, setCodeSentAt] = useState<Date>();
+  const [agreed, setAgreed] = useState(false);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const validCode = /^\d{6,10}$/.test(code.replace(/\s+/g, ''));
   const problem = step === 'sign-up' || step === 'reset' ? passwordProblem(password, email) : undefined;
@@ -404,8 +425,9 @@ function PasswordSignIn({ error, onError, onBack, onMatrixDemo, email, onEmail, 
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => go('sign-up')} style={styles.secondary}><Text style={styles.secondaryText}>Create an account</Text></Pressable>
     </> : step === 'sign-up' ? <>
       {emailField}
-      {passwordField('New password', validEmail && !problem && !busy ? signUp : undefined, true)}
-      {primary('Create account', signUp, validEmail && !problem)}
+      {passwordField('New password', validEmail && !problem && agreed && !busy ? signUp : undefined, true)}
+      <TermsAgreement agreed={agreed} onChange={setAgreed} newAccount />
+      {primary('Agree and create account', signUp, validEmail && !problem && agreed)}
       <View style={styles.inlineActions}>{link('I already have an account', () => go('sign-in'))}</View>
     </> : step === 'confirm' ? <>
       {codeField(validCode && !busy ? confirm : undefined)}
@@ -523,5 +545,6 @@ function EntryShell({ children }: React.PropsWithChildren) {
 function messageFor(reason: unknown) { return reason instanceof Error ? reason.message : 'Something went wrong. Please try again.'; }
 
 function createStyles(colors: ThemeColors) { return StyleSheet.create({
+  terms: { marginTop: 14, gap: 8 }, termsStrong: { color: colors.text, fontSize: 13, fontWeight: '700', lineHeight: 18 }, termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44 }, termsText: { flex: 1, color: colors.textSecondary, fontSize: 13, lineHeight: 19 }, termsLink: { color: colors.text, fontWeight: '600', textDecorationLine: 'underline' },
   screen: { flex: 1, backgroundColor: colors.surface }, shell: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 22, backgroundColor: colors.surface }, card: { width: '100%', maxWidth: 430, padding: 28, borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt }, brand: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 34 }, brandIcon: { width: 30, height: 30, borderRadius: 8 }, wordmark: { color: colors.text, fontSize: 17, fontWeight: '800', letterSpacing: -0.4 }, hero: { color: colors.text, fontSize: 31, lineHeight: 35, fontWeight: '800', letterSpacing: -1.1 }, copy: { marginTop: 12, marginBottom: 20, color: colors.textSecondary, fontSize: 14, lineHeight: 21 }, label: { marginTop: 12, marginBottom: 6, color: colors.textSecondary, fontSize: 12, fontWeight: '700' }, input: { minHeight: 48, paddingHorizontal: 14, borderRadius: 13, borderWidth: 1, borderColor: colors.border, color: colors.text, backgroundColor: colors.surface, fontSize: 15, outlineStyle: 'none' } as object, handleRow: { minHeight: 48, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }, at: { color: colors.textSecondary, fontSize: 15 }, handleInput: { flex: 1, minHeight: 46, color: colors.text, fontSize: 15, outlineStyle: 'none' } as object, hint: { marginTop: 6, color: colors.textTertiary, fontSize: 12 }, fieldHint: { marginTop: 6, color: colors.textSecondary, fontSize: 12, lineHeight: 17 }, autoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 }, codeInput: { fontSize: 22, letterSpacing: 6, fontVariant: ['tabular-nums'] }, inlineActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12 }, primary: { minHeight: 50, marginTop: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 25, backgroundColor: colors.text }, disabled: { opacity: 0.38 }, primaryText: { color: colors.surface, fontSize: 14, fontWeight: '800' }, divider: { marginTop: 18, flexDirection: 'row', alignItems: 'center', gap: 10 }, dividerLine: { flex: 1, height: 1, backgroundColor: colors.border }, dividerText: { color: colors.textTertiary, fontSize: 12, fontWeight: '700' }, secondary: { minHeight: 48, marginTop: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }, secondaryText: { color: colors.text, fontSize: 13, fontWeight: '800' }, textButton: { marginTop: 12, color: colors.text, fontSize: 12, fontWeight: '700' }, error: { marginTop: 14, color: colors.danger, fontSize: 12, lineHeight: 18 }, privacy: { marginTop: 19, color: colors.textTertiary, fontSize: 12, lineHeight: 15 }, success: { padding: 16, borderRadius: 14, backgroundColor: colors.chrome }, successTitle: { color: colors.text, fontSize: 14, fontWeight: '800' }, successCopy: { marginTop: 5, color: colors.textSecondary, fontSize: 12, lineHeight: 18 }, loading: { marginTop: 12, color: colors.textSecondary, fontSize: 13 }, brandCompact: { marginBottom: 0 }, publicBar: { minHeight: 64, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface }, publicActions: { flexDirection: 'row', alignItems: 'center', gap: 6 }, publicSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 }, signInButton: { minHeight: 40, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: colors.text }, signInText: { color: colors.surface, fontSize: 13, fontWeight: '800' }, apiLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderTopWidth: 1, borderTopColor: colors.border }, apiLinkText: { color: colors.textSecondary, fontSize: 12 },
 }); }

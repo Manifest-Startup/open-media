@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { networkSearches } from '../connectors/networkSearch';
 import { aiChatHeaders, notifyAiChatChanged } from '../connectors/aiChatConnector';
@@ -9,6 +10,7 @@ import { SocialPost } from '../domain/posts';
 import { ParsedSearch, parseSearchQuery, postMatchesSearch } from '../domain/searchQuery';
 import { conversationTitle } from '../domain/selectors';
 import { SettingIndexEntry, searchSettings } from '../domain/settings';
+import { settingsForPlatform } from '../domain/platformPolicy';
 
 export interface SourceSearchState { id: NetworkId; status: 'searching' | 'done' | 'failed' | 'skipped'; count: number; method: string }
 export type AiSummary =
@@ -34,7 +36,7 @@ export function useUniversalSearch(query: string, loadedPosts: SocialPost[], con
 
   // Settings are a small local index, ranked in well under a millisecond, so they follow every key
   // press instead of waiting for the debounce that holds back the network searches.
-  const settings: SettingIndexEntry[] = useMemo(() => (query.trim() ? searchSettings(query).slice(0, 4) : []), [query]);
+  const settings: SettingIndexEntry[] = useMemo(() => (query.trim() ? settingsForPlatform(searchSettings(query), Platform.OS).slice(0, 4) : []), [query]);
   const messages = useMemo(() => (searchable && parsed.keywords.length ? conversations.filter((conversation) => {
     const text = [conversationTitle(conversation), conversation.preview, ...conversation.messages.map((message) => message.body)].join(' ').toLocaleLowerCase();
     return parsed.keywords.every((keyword) => text.includes(keyword));

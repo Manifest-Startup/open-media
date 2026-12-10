@@ -7,6 +7,7 @@ import { createClient, processLock, SupabaseClient, SupportedStorage } from '@su
 import { createAuthRedirectURL, parseAuthCallbackURL, signInEmailsIncludeCode } from '../domain/authCallback';
 import { isNetworkSessionKey, networkSessionKeys } from '../domain/networkSessionKeys';
 import { signInEmailError } from '../domain/signInErrors';
+import { termsAcceptance } from '../domain/terms';
 
 let client: SupabaseClient | undefined;
 let nativeStorage: ChunkedSecureStorage | undefined;
@@ -71,7 +72,8 @@ export async function sendSignInLink(email: string): Promise<void> {
   if (!supabase) throw new Error('Supabase Auth is not configured for this build.');
   const webOrigin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined;
   const emailRedirectTo = createAuthRedirectURL(Platform.OS === 'web' ? 'web' : 'native', webOrigin);
-  const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo } });
+  // A new account made by this email records the terms the person agreed to on the sign-in screen.
+  const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo, data: termsAcceptance() } });
   if (error) throw signInEmailError(error);
 }
 

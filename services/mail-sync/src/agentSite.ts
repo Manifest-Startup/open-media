@@ -18,7 +18,7 @@ import { boostLimits, builtInLenses, describeLensRules, forbiddenSignals, lensFo
 
 export const siteVersion = '1.2.0';
 /** When the site's pages last changed (sitemap lastmod and Markdown frontmatter). */
-export const siteUpdated = '2026-11-26';
+export const siteUpdated = '2026-12-09';
 const assets = 'https://raw.githubusercontent.com/Manifest-Startup/open-media/main/assets';
 export const iconUrl = `${assets}/brand/logo-light.png`;
 const coverUrl = `${assets}/brand/cover.png`;
@@ -525,13 +525,21 @@ Open Media is an open-source project in public beta. These terms describe how it
 - What you post, send and save stays yours. You can export it (Profile → Export my data, or \`${origin}/v1/me/export\`) and delete your account at any time.
 - Posts and profiles are public unless your account is private. Messages, email, chats and contacts are private to you; see [privacy](${origin}/privacy).
 
-## What is not allowed
+## Community rules {#community-rules}
 
-- Spam, harassment, impersonation, or anything illegal.
+**Open Media has no tolerance for objectionable content or abusive users.** By creating an account you agree to these rules. You may not post, send or share:
+
+- Harassment, bullying, threats, hate speech, or content that attacks people for who they are.
+- Sexual content involving minors, sexually explicit content, graphic violence, or content that encourages self-harm.
+- Spam, scams, impersonation, or anything illegal.
 - Listings that break the [listing rules](${origin}/policies/listings).
 - Scraping, overloading or probing the service beyond the published API and its rate limits, or trying to reach data that isn't yours.
 
-Content or accounts that break these rules may be hidden or suspended; you'll be told why and can reply to appeal.
+### Reporting and blocking
+
+- Every Open Media post, clip, comment, profile and conversation has **Report** and **Block**. Blocking someone hides their posts, clips and comments from you at once and stops messages both ways. People from other networks can be hidden on your device.
+- A person at Open Media reviews every report **within 24 hours**. Content that breaks these rules is removed, and the account that posted it is suspended or removed.
+- Content or accounts that break these rules may be hidden or suspended; you'll be told why and can reply to appeal.
 
 ## Agents and apps acting for you
 
@@ -681,7 +689,9 @@ export function markdownToHtml(markdown: string): string {
     if (line.startsWith('```')) { close(); out.push(code ? '</code></pre>' : '<pre><code>'); code = !code; continue; }
     if (code) { out.push(escape(line)); continue; }
     const heading = line.match(/^(#{1,3}) (.*)$/);
-    if (heading) { close(); out.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`); continue; }
+    // An explicit anchor, `## Title {#anchor}`, becomes the heading's id so pages can link to it.
+    const anchor = heading?.[2].match(/^(.*) \{#([a-z0-9-]+)\}$/);
+    if (heading) { close(); out.push(`<h${heading[1].length}${anchor ? ` id="${anchor[2]}"` : ''}>${inline(anchor ? anchor[1] : heading[2])}</h${heading[1].length}>`); continue; }
     const item = line.match(/^(?:- |\d+\. )(.*)$/);
     if (item) { if (!list) { close(); out.push('<ul>'); list = true; } out.push(`<li>${inline(item[1])}</li>`); continue; }
     if (line.startsWith('> ')) { if (!quote) { close(); out.push('<blockquote>'); quote = true; } out.push(`<p>${inline(line.slice(2))}</p>`); continue; }

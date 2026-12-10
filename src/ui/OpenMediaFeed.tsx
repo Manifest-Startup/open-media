@@ -5,6 +5,9 @@ import { FlatList, Image, KeyboardAvoidingView, Linking, ListRenderItem, NativeS
 import { Loader } from './Loader';
 import { EventMeta, ListingCard, ListingFields, PaidPostBlock, PaidPostFields, PaidPostInput } from './ListingCards';
 import { PaymentSheet, PaymentTarget } from './PaymentSheet';
+import { blockPerson, useHiddenPeople } from './blockedPeople';
+import { withoutHidden } from '../domain/blocking';
+import { paymentsEnabled } from '../domain/platformPolicy';
 import { PersonLink, targetForPost, usePeople, useSavedName } from './people';
 import { PostActions, RegisterAction } from './PostActions';
 import { MarkdownBody } from './MarkdownBody';
@@ -73,12 +76,17 @@ export interface FeedViewProps {
   onReportPost?: (postId: string, reason: PostReportReason) => Promise<void>;
 }
 
+/** False in the iPhone app (App Store Review Guidelines 3.1.1 and 3.2.1): no tips, paid posts, buying, selling or prices there. */
+const payments = paymentsEnabled(Platform.OS);
+
 export function FeedView({ lens, lenses, onLensChange, lensContext, posts, loading, error, hasMore, onRetry, onLoadMore, sources, loadingMore = false, pendingCount = 0, onShowPending, viewer, composing = false, onComposingChange, onPublished, onDeletePost, onReportPost }: FeedViewProps) {
   const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
   // Upcoming public events are part of the mixed Feed: the lens filters and ranks them with every
   // other post, so the person's own algorithm decides where (and whether) they appear.
   const events = useUpcomingEvents(Boolean(sources));
-  const candidates = useMemo(() => (events.length ? [...posts, ...events.filter((event) => !posts.some((post) => post.id === event.id))] : posts), [posts, events]);
+  // People the viewer blocked or hid disappear at once (App Store Review Guideline 1.2).
+  const hidden = useHiddenPeople();
+  const candidates = useMemo(() => withoutHidden(events.length ? [...posts, ...events.filter((event) => !posts.some((post) => post.id === event.id))] : posts, hidden), [posts, events, hidden]);
   // A still Feed (ADR 0030): the ranking clock is fixed until the reader asks for a new order (new
   // posts shown, another lens, a refresh), and posts already on screen keep their places while
   // slower networks and older pages arrive below them.
@@ -334,8 +342,8 @@ function Composer({ viewer, open, onOpenChange, onPublished }: { viewer: FeedVie
       })()}
     </View> : null}
     <View style={styles.composerFooter}>
-      {!video && !offer && !paidPart ? <Pressable accessibilityRole="button" accessibilityLabel="Offer a product or service" disabled={busy} onPress={() => setOffer({ kind: 'product', title: '', currency: 'USD' })} style={styles.attachButton}><Ionicons name="pricetag-outline" size={20} color={colors.textSecondary} /></Pressable> : null}
-      {!video && !offer && !paidPart ? <Pressable accessibilityRole="button" accessibilityLabel="Make a paid post" disabled={busy} onPress={() => setPaidPart({ price: '', text: '' })} style={styles.attachButton}><Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} /></Pressable> : null}
+      {payments && !video && !offer && !paidPart ? <Pressable accessibilityRole="button" accessibilityLabel="Offer a product or service" disabled={busy} onPress={() => setOffer({ kind: 'product', title: '', currency: 'USD' })} style={styles.attachButton}><Ionicons name="pricetag-outline" size={20} color={colors.textSecondary} /></Pressable> : null}
+      {payments && !video && !offer && !paidPart ? <Pressable accessibilityRole="button" accessibilityLabel="Make a paid post" disabled={busy} onPress={() => setPaidPart({ price: '', text: '' })} style={styles.attachButton}><Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} /></Pressable> : null}
       {!video && !offer && !paidPart ? <>
         <Pressable accessibilityRole="button" accessibilityLabel="Add a video" disabled={busy} onPress={() => attach('library')} style={styles.attachButton}><Ionicons name="film-outline" size={20} color={colors.textSecondary} /></Pressable>
         {canRecordVideo ? <Pressable accessibilityRole="button" accessibilityLabel="Record a video" disabled={busy} onPress={() => attach('camera')} style={styles.attachButton}><Ionicons name="videocam-outline" size={20} color={colors.textSecondary} /></Pressable> : null}
@@ -395,7 +403,8 @@ function NetworkPostCard({ post, mode, lensContext, viewer, onDelete, onReport }
   const canAct = native && (own ? Boolean(onDelete) : Boolean(viewer && onReport));
   // Events link to their official page with Register in the action row instead.
   const original = native || post.event ? undefined : safeHttpsUrl(post.provenance.canonicalURL);
-  const registration = post.event ? eventRegistration(post.event) : undefined;
+  // The iPhone app shows no prices and links to no ticket sales: only free events keep Register there.
+  const registration = post.event && (payments || post.event.free) ? eventRegistration(post.event) : undefined;
   const registerUrl = registration ? safeHttpsUrl(registration.url) : undefined;
   const network = networks[post.provenance.connectorId as keyof typeof networks];
   const image = post.media?.[0];
@@ -416,16 +425,16 @@ function NetworkPostCard({ post, mode, lensContext, viewer, onDelete, onReport }
   return <View style={styles.post}>
     <View style={styles.postHeader}><PersonLink target={targetForPost(post)} label={`Open ${authorName}’s profile`} style={styles.authorLink}><View style={styles.authorLinkInner}><VerifiedSeal verification={post.author.verified ? personVerification(authorName) : undefined} size={40}><Avatar initials={post.author.initials} imageUrl={post.author.avatarUrl} /></VerifiedSeal><View style={styles.author}><View style={styles.nameLine}><Text numberOfLines={1} style={[styles.authorName, styles.nameShrink]}>{authorName}</Text></View><Text numberOfLines={1} style={styles.meta}>{post.event ? `Upcoming event · from ${post.author.handle}` : `${post.author.handle} · ${formatRelativeTime(post.createdAt)} · ${sourceName(post.provenance.connectorId)}`}</Text></View></View></PersonLink>{canAct ? <Pressable accessibilityRole="button" accessibilityLabel="Post options" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen((value) => !value)} style={styles.menuButton}><Ionicons name={menuOpen ? 'close' : 'ellipsis-horizontal'} size={18} color={colors.textSecondary} /></Pressable> : null}</View>
     {post.appContext ? <View style={styles.appContext}><AppContextChip context={post.appContext} /></View> : null}
-    {menuOpen ? <PostMenu own={own} listing={Boolean(post.listing)} onDelete={() => onDelete!(post.id)} onReport={(reason) => onReport!(post.id, reason)} onTip={native && !own && viewer && post.author.tipsEnabled ? () => { setMenuOpen(false); setPayTarget({ kind: 'tip', postId: post.id }); } : undefined} tipTo={post.author.handle} /> : null}
+    {menuOpen ? <PostMenu own={own} listing={Boolean(post.listing)} onDelete={() => onDelete!(post.id)} onReport={(reason) => onReport!(post.id, reason)} onBlock={!own && viewer ? () => blockPerson(post.author.id, true) : undefined} blockName={post.author.handle} onTip={payments && native && !own && viewer && post.author.tipsEnabled ? () => { setMenuOpen(false); setPayTarget({ kind: 'tip', postId: post.id }); } : undefined} tipTo={post.author.handle} /> : null}
     {post.event && image?.kind === 'image' && image.url ? <PostImage url={image.url} altText={image.altText} /> : null}
     {post.title ? <RichText text={title} source={post.provenance.connectorId} style={styles.postTitle} /> : null}
-    {post.event ? <EventMeta event={post.event} /> : null}
+    {post.event ? <EventMeta event={post.event} showPrice={payments} /> : null}
     {blocks && preview && body === post.body ? <MarkdownBody blocks={showAll ? blocks : preview.blocks} collapsed={!showAll} source={post.provenance.connectorId} style={[styles.body, post.title ? styles.bodyAfterTitle : null]} />
       : post.body && post.body !== post.listing?.title ? <RichText text={body} source={post.provenance.connectorId} numberOfLines={long && !showAll ? 8 : undefined} style={[styles.body, post.title ? styles.bodyAfterTitle : null]} /> : null}<TranslationNote note={translation.note} />
     {post.quote ? <QuotedPostBlock quote={post.quote} source={post.provenance.connectorId} /> : null}
-    {post.listing ? <ListingCard listing={post.listing} onMessage={native && !own && people?.message ? () => people.message!(post.author.handle.replace(/^@/, '')) : undefined} onRate={native && !own && viewer ? (stars) => rateListing(post.id, stars) : undefined} onBuy={native && !own && viewer && post.listing ? () => setPayTarget({ kind: 'listing', postId: post.id, listing: post.listing! }) : undefined} /> : null}
-    {paid ? <PaidPostBlock paid={paid} onUnlock={native && !own && viewer && !paid.unlocked ? () => setPayTarget({ kind: 'paid_post', postId: post.id, paid }) : undefined} /> : null}
-    {payTarget ? <PaymentSheet target={payTarget} recipient={post.author.handle.replace(/^@/, '')} onClose={() => setPayTarget(undefined)} onPaid={payTarget.kind === 'paid_post' ? reloadPaid : undefined} /> : null}
+    {post.listing ? <ListingCard listing={post.listing} showPrices={payments} onMessage={native && !own && people?.message ? () => people.message!(post.author.handle.replace(/^@/, '')) : undefined} onRate={native && !own && viewer ? (stars) => rateListing(post.id, stars) : undefined} onBuy={payments && native && !own && viewer && post.listing ? () => setPayTarget({ kind: 'listing', postId: post.id, listing: post.listing! }) : undefined} /> : null}
+    {paid ? <PaidPostBlock paid={paid} showPrice={payments || own} onUnlock={payments && native && !own && viewer && !paid.unlocked ? () => setPayTarget({ kind: 'paid_post', postId: post.id, paid }) : undefined} /> : null}
+    {payments && payTarget ? <PaymentSheet target={payTarget} recipient={post.author.handle.replace(/^@/, '')} onClose={() => setPayTarget(undefined)} onPaid={payTarget.kind === 'paid_post' ? reloadPaid : undefined} /> : null}
     {long ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAll }} onPress={() => setShowAll((value) => !value)} style={styles.showMore}><Text style={styles.whyText}>{showAll ? 'Show less' : 'Show more'}</Text></Pressable> : null}
     {post.event ? null : image?.kind === 'image' && image.url ? <PostImage url={image.url} altText={image.altText} /> : image?.kind === 'video' && image.url ? <FeedVideo id={post.id} uri={image.url} streaming={image.streaming} posterUrl={image.posterUrl} aspectRatio={image.aspectRatio} altText={image.altText} /> : image ? <View accessibilityLabel={image.altText} style={[styles.media, post.kind === 'video' && styles.video]}><Ionicons name={post.kind === 'video' ? 'play' : 'image-outline'} size={30} color="#FFFFFF" /><Text style={styles.alt}>{image.altText}</Text></View> : null}
     <PostActions post={post} signedIn={Boolean(viewer)}>{registration && registerUrl ? <RegisterAction url={registerUrl} label={registration.label} short={registration.short} /> : null}<View style={styles.trailing}>{original ? <OriginalLink url={original} label={`Open on ${sourceName(post.provenance.connectorId)}`} accessibilityLabel={`Open this post on ${sourceName(post.provenance.connectorId)}`} /> : null}<Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)} style={styles.why}><Text style={styles.whyText}>Why this?</Text></Pressable></View></PostActions>
@@ -444,7 +453,7 @@ function QuotedPostBlock({ quote, source }: { quote: QuotedPost; source: string 
   </Pressable>;
 }
 
-function PostMenu({ own, listing, onDelete, onReport, onTip, tipTo }: { own: boolean; listing: boolean; onDelete: () => Promise<void>; onReport: (reason: PostReportReason) => Promise<void>; onTip?: () => void; tipTo?: string }) {
+function PostMenu({ own, listing, onDelete, onReport, onBlock, blockName, onTip, tipTo }: { own: boolean; listing: boolean; onDelete: () => Promise<void>; onReport: (reason: PostReportReason) => Promise<void>; onBlock?: () => Promise<void>; blockName?: string; onTip?: () => void; tipTo?: string }) {
   const { colors } = useOpenMediaTheme(); const styles = useThemedStyles(createStyles);
   const [busy, setBusy] = useState(false); const [notice, setNotice] = useState(''); const [confirming, setConfirming] = useState(false);
   const run = async (action: () => Promise<void>, done: string) => { setBusy(true); setNotice(''); try { await action(); setNotice(done); } catch (reason) { setNotice(reason instanceof Error ? reason.message : 'That didn’t work. Try again.'); } finally { setBusy(false); } };
@@ -454,7 +463,7 @@ function PostMenu({ own, listing, onDelete, onReport, onTip, tipTo }: { own: boo
       ? confirming
         ? <><Text style={styles.menuLabel}>Delete this post permanently? It disappears for everyone, including the public API. Copies on Farcaster are deleted too; other networks keep theirs.</Text><View style={styles.menuRow}><Pressable accessibilityRole="button" onPress={() => run(onDelete, 'Post deleted.')} style={[styles.menuChip, styles.menuChipDanger]}><Text style={styles.menuDanger}>Delete</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setConfirming(false)} style={styles.menuChip}><Text style={styles.menuText}>Cancel</Text></Pressable></View></>
         : <Pressable accessibilityRole="button" onPress={() => setConfirming(true)} style={styles.menuItem}><Ionicons name="trash-outline" size={16} color={colors.danger} /><Text style={styles.menuDanger}>Delete post</Text></Pressable>
-      : <><Text style={styles.menuLabel}>Report this post</Text><View style={styles.menuRow}>{reportChoices(listing).map(([reason, label]) => <Pressable key={reason} accessibilityRole="button" onPress={() => run(() => onReport(reason), 'Thanks for reporting. Posts reported by several people are hidden for review.')} style={styles.menuChip}><Text style={styles.menuText}>{label}</Text></Pressable>)}</View></>}
+      : <><Text style={styles.menuLabel}>Report this post</Text><View style={styles.menuRow}>{reportChoices(listing).map(([reason, label]) => <Pressable key={reason} accessibilityRole="button" onPress={() => run(() => onReport(reason), 'Thanks for reporting. A person at Open Media reviews every report within 24 hours; posts reported by several people are hidden until then.')} style={styles.menuChip}><Text style={styles.menuText}>{label}</Text></Pressable>)}</View>{onBlock ? <Pressable accessibilityRole="button" onPress={() => run(onBlock, `${blockName ?? 'This person'} is blocked. You won’t see their posts, clips or comments, and they can’t message you.`)} style={styles.menuItem}><Ionicons name="ban-outline" size={16} color={colors.danger} /><Text style={styles.menuDanger}>{`Block ${blockName ?? 'this person'}`}</Text></Pressable> : null}</>}
   </View>;
 }
 

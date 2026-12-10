@@ -19,6 +19,7 @@ import { optionsToJSON, passkeyBridgeReturn, passkeyBridgeSite, passkeyBridgeURL
 import { passkeyRelyingParty, passkeysSwitchedOffError, passwordProblem, weakPasswordMessage } from '../domain/passwordRules';
 import { getSupabaseClient } from './supabase';
 import { useRecoveryCode } from './gatewayAuth';
+import { termsAcceptance } from '../domain/terms';
 
 function client() {
   const supabase = getSupabaseClient();
@@ -70,7 +71,8 @@ export async function signInWithPassword(email: string, password: string): Promi
  */
 export async function signUpWithPassword(email: string, password: string): Promise<void> {
   checkPassword(password, email);
-  const { error } = await client().auth.signUp({ email: email.trim(), password });
+  // The account records which terms the person agreed to before creating it.
+  const { error } = await client().auth.signUp({ email: email.trim(), password, options: { data: termsAcceptance() } });
   if (error) throw friendly(error, 'Could not create the account. Try again.');
 }
 

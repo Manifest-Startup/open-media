@@ -156,6 +156,20 @@ export async function reportConversation(
   if (error) throw error;
 }
 
+/** Reports an Open Media account (from their profile) to Open Media's review queue. */
+export async function reportPerson(
+  userId: string,
+  reason: "harassment" | "spam" | "other",
+  details = "",
+): Promise<void> {
+  const { error } = await requireClient().rpc("open_media_report_person", {
+    p_user_id: userId,
+    p_reason: reason,
+    p_details: details,
+  });
+  if (error) throw error;
+}
+
 export async function deleteCurrentAccount(): Promise<void> {
   const client = requireClient();
   // Stored email attachments are files, not rows; remove them before the account.
