@@ -11,7 +11,7 @@ import { useOpenMediaTheme } from '../themeContext';
 import { Text, TextInput } from './Text';
 
 /** A product or service inside a post: what it is, the price, where, and a way to ask about it. */
-export function ListingCard({ listing, onMessage, onRate, onBuy }: { listing: PostListing; onMessage?: () => void; onRate?: (stars: number | null) => Promise<ListingRating>; onBuy?: () => void }) {
+export function ListingCard({ listing, showPrices = true, onMessage, onRate, onBuy }: { listing: PostListing; /** False in the iPhone app, which shows no prices. */ showPrices?: boolean; onMessage?: () => void; onRate?: (stars: number | null) => Promise<ListingRating>; onBuy?: () => void }) {
   const { colors } = useOpenMediaTheme();
   const styles = useThemedStyles(createStyles);
   const soldOut = listing.availability === 'sold_out';
@@ -38,13 +38,13 @@ export function ListingCard({ listing, onMessage, onRate, onBuy }: { listing: Po
     listing.viaAgent ? 'Posted by an agent' : undefined,
     listing.seller ? `Sold by ${[listing.seller.name, listing.seller.address, listing.seller.email, listing.seller.phone].filter(Boolean).join(' · ')}` : undefined,
   ].filter(Boolean) as string[];
-  return <View accessibilityLabel={`${kindName}: ${listing.title}, ${listingLine(listing)}`} style={styles.card}>
+  return <View accessibilityLabel={`${kindName}: ${listing.title}, ${listingLine(listing, { prices: showPrices })}`} style={styles.card}>
     <View style={styles.cardTop}>
       <View style={styles.kind}><Ionicons name={event ? 'calendar-outline' : job ? 'briefcase-outline' : listing.kind === 'product' ? 'pricetag-outline' : 'construct-outline'} size={13} color={colors.textSecondary} /><Text style={styles.kindText}>{kindName}</Text></View>
       {soldOut ? <Text style={styles.soldOut}>{event ? 'Full' : job ? 'Filled' : 'Sold out'}</Text> : null}
     </View>
     <Text style={styles.title}>{listing.title}</Text>
-    <Text style={styles.line}>{listingLine(listing)}</Text>
+    <Text style={styles.line}>{listingLine(listing, { prices: showPrices })}</Text>
     {notes.map((note) => <Text key={note} style={styles.small}>{note}</Text>)}
     {!job && (rating.count || onRate) ? <View style={styles.stars}>
       {[1, 2, 3, 4, 5].map((stars) => <Pressable key={stars} accessibilityRole="button" accessibilityLabel={`Rate ${stars} ${stars === 1 ? 'star' : 'stars'}`} accessibilityState={{ selected: rating.mine === stars, disabled: !onRate }} disabled={!onRate} onPress={() => rate(stars)} hitSlop={4}>
@@ -68,11 +68,11 @@ export function ListingCard({ listing, onMessage, onRate, onBuy }: { listing: Po
 
 /** A real-world event. Registration always happens on the official page; Open Media never registers anyone. */
 /** An event's date, time, place and price under its title; registering happens from the action row. */
-export function EventMeta({ event }: { event: PostEvent }) {
+export function EventMeta({ event, showPrice = true }: { event: PostEvent; showPrice?: boolean }) {
   const { colors } = useOpenMediaTheme();
   const styles = useThemedStyles(createStyles);
   return <View style={styles.eventMeta}>
-    <Text style={styles.eventLine}>{eventMetaLine(event)}</Text>
+    <Text style={styles.eventLine}>{eventMetaLine(event, undefined, { price: showPrice })}</Text>
     {event.sources.length > 1 ? <Text style={styles.small}>Listed on {event.sources.map((source) => providerName(source.provider)).join(', ')}</Text> : null}
   </View>;
 }
@@ -132,13 +132,18 @@ export function PaidPostFields({ value, onChange, onRemove, disabled }: { value:
 }
 
 /** The paid part of a post: locked with its price, or shown once unlocked. */
-export function PaidPostBlock({ paid, onUnlock }: { paid: PostPaid; onUnlock?: () => void }) {
+export function PaidPostBlock({ paid, onUnlock, showPrice = true }: { paid: PostPaid; onUnlock?: () => void; /** False in the iPhone app: a locked part shows no price and no way to buy it. */ showPrice?: boolean }) {
   const { colors } = useOpenMediaTheme();
   const styles = useThemedStyles(createStyles);
   const price = formatPrice(paid.priceMinor, paid.currency);
   if (paid.unlocked && paid.body) return <View style={styles.card}>
-    <View style={styles.kind}><Ionicons name="lock-open-outline" size={13} color={colors.textSecondary} /><Text style={styles.kindText}>Paid post</Text></View>
+    <View style={styles.kind}><Ionicons name="lock-open-outline" size={13} color={colors.textSecondary} /><Text style={styles.kindText}>{showPrice ? 'Paid post' : 'Full post'}</Text></View>
     <Text selectable style={styles.paidBody}>{paid.body}</Text>
+  </View>;
+  // The iPhone app sells nothing (App Store Review Guideline 3.1.1): a neutral note, no price, no way to buy, no pointer elsewhere.
+  if (!showPrice) return <View accessibilityLabel="The rest of this post isn’t available here" style={styles.card}>
+    <View style={styles.kind}><Ionicons name="lock-closed-outline" size={13} color={colors.textSecondary} /><Text style={styles.kindText}>Not available</Text></View>
+    <Text style={styles.line}>The rest of this post isn’t available here.</Text>
   </View>;
   return <View accessibilityLabel={`Paid post, ${price} to unlock`} style={styles.card}>
     <View style={styles.cardTop}>

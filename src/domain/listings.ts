@@ -259,17 +259,18 @@ export function parseEventTime(text: string, now: Date = new Date()): { startsAt
   return { startsAt: date.toISOString(), dateOnly: false };
 }
 
-export function listingLine(listing: PostListing): string {
+/** `prices: false` leaves prices out (the iPhone app shows none; a job's pay is not a price and stays). */
+export function listingLine(listing: PostListing, { prices = true }: { prices?: boolean } = {}): string {
   if (listing.kind === 'job') {
     const pay = listing.priceMinor === null ? undefined : listing.job?.payMaxMinor ? `${formatPrice(listing.priceMinor, listing.currency)}–${formatPrice(listing.job.payMaxMinor, listing.currency)}` : formatPrice(listing.priceMinor, listing.currency);
     return [employmentLabels[listing.job?.employmentType ?? 'full_time'], listing.location, listing.remote ? 'Remote' : undefined, pay, listing.availability === 'sold_out' ? 'No longer hiring' : undefined].filter(Boolean).join(' · ');
   }
   if (listing.kind === 'event') {
     const place = listing.remote ? 'Online' : listing.location;
-    return [listing.startsAt ? eventWhen({ startsAt: listing.startsAt, dateOnly: Boolean(listing.dateOnly), timezone: listing.timezone }) : undefined, place, listing.priceMinor === null ? undefined : formatPrice(listing.priceMinor, listing.currency), listing.availability === 'sold_out' ? 'Full' : listing.availability === 'limited' ? 'Few places left' : undefined].filter(Boolean).join(' · ');
+    return [listing.startsAt ? eventWhen({ startsAt: listing.startsAt, dateOnly: Boolean(listing.dateOnly), timezone: listing.timezone }) : undefined, place, listing.priceMinor === null || !prices ? undefined : formatPrice(listing.priceMinor, listing.currency), listing.availability === 'sold_out' ? 'Full' : listing.availability === 'limited' ? 'Few places left' : undefined].filter(Boolean).join(' · ');
   }
   const where = [listing.location, listing.remote ? (listing.kind === 'service' ? 'Remote' : 'Ships') : undefined].filter(Boolean).join(' · ');
-  return [formatPrice(listing.priceMinor, listing.currency), where, listing.availability === 'sold_out' ? 'Sold out' : listing.availability === 'limited' ? 'Few left' : undefined].filter(Boolean).join(' · ');
+  return [prices ? formatPrice(listing.priceMinor, listing.currency) : undefined, where, listing.availability === 'sold_out' ? 'Sold out' : listing.availability === 'limited' ? 'Few left' : undefined].filter(Boolean).join(' · ');
 }
 
 export function isListing(value: unknown): value is PostListing {
@@ -308,9 +309,9 @@ export function eventRegistration(event: Pick<PostEvent, 'availability' | 'regis
 }
 
 /** Date and time, place, and price on one line, e.g. "Sat, Oct 31 · 6:00 PM · 2838 Bartlett St, Oakland · Free". */
-export function eventMetaLine(event: PostEvent, locale?: string): string {
+export function eventMetaLine(event: PostEvent, locale?: string, { price = true }: { price?: boolean } = {}): string {
   const status = event.availability === 'sold_out' ? 'Sold out' : event.availability === 'closed' ? 'Registration closed' : undefined;
-  return [eventWhen(event, locale), event.online ? 'Online' : event.place, eventPriceText(event), status].filter(Boolean).join(' · ');
+  return [eventWhen(event, locale), event.online ? 'Online' : event.place, price || event.free ? eventPriceText(event) : undefined, status].filter(Boolean).join(' · ');
 }
 
 const providerNames: Record<string, string> = { luma: 'Luma', meetup: 'Meetup', eventbrite: 'Eventbrite', feeds: 'Event feed' };

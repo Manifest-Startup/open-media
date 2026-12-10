@@ -4,6 +4,10 @@ import { Animated, FlatList, Image, LayoutChangeEvent, Linking, ListRenderItem, 
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePostEngagement } from './PostActions';
 import { ClipComments } from './ClipComments';
+import { SafetyPanel } from './SafetyPanel';
+import { useHiddenPeople } from './blockedPeople';
+import { reportPost } from '../data/postService';
+import { hiddenKey, postNetwork, withoutHidden } from '../domain/blocking';
 import { lightHaptic } from './haptics';
 import { PersonLink, targetForPost } from './people';
 import { Text } from './Text';
@@ -70,7 +74,9 @@ export function ClipsView({ sessionKey, lens = rawLens, lensContext }: { session
   activeRef.current = active;
   const [muted, setMuted] = useState(true);
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
-  const visible = useMemo(() => ordered.filter((post) => !failed.has(post.id)), [ordered, failed]);
+  // People the viewer blocked or hid disappear at once (App Store Review Guideline 1.2).
+  const hidden = useHiddenPeople();
+  const visible = useMemo(() => withoutHidden(ordered, hidden, postNetwork).filter((post) => !failed.has(post.id)), [ordered, hidden, failed]);
 
   useEffect(() => { if (visible.length && active >= visible.length - 3 && clips.hasMore && !clips.loadingMore && !clips.loading) clips.loadMore(); }, [active, visible.length, clips.hasMore, clips.loadingMore, clips.loading, clips.loadMore]);
 
@@ -86,7 +92,7 @@ export function ClipsView({ sessionKey, lens = rawLens, lensContext }: { session
   // Virtualized with a fixed row height: only the clips around the one being watched exist at all
   // (players for ±1, posters and overlays for a few more), so a long session never piles up
   // full-screen images and overlays. Rows are memoized, so changing clips re-renders three rows, not all.
-  const renderClip = useCallback<ListRenderItem<SocialPost>>(({ item, index }) => <Clip post={item} lens={lens} lensContext={lensContext} signedIn={signedIn} height={height} active={index === active && pageActive} mounted={Math.abs(index - active) <= 1} muted={muted} onToggleMute={toggleMute} onFailed={markFailed} />, [lens, lensContext, signedIn, height, active, pageActive, muted, toggleMute, markFailed]);
+  const renderClip = useCallback<ListRenderItem<SocialPost>>(({ item, index }) => <Clip post={item} viewerId={sessionKey} lens={lens} lensContext={lensContext} signedIn={signedIn} height={height} active={index === active && pageActive} mounted={Math.abs(index - active) <= 1} muted={muted} onToggleMute={toggleMute} onFailed={markFailed} />, [sessionKey, lens, lensContext, signedIn, height, active, pageActive, muted, toggleMute, markFailed]);
   const clipLayout = useCallback((_: ArrayLike<SocialPost> | null | undefined, index: number) => ({ length: height, offset: height * index, index }), [height]);
 
   return <View style={styles.screen} onLayout={onLayout}>
@@ -138,13 +144,17 @@ function ClipAvatar({ uri, name }: { uri?: string; name: string }) {
   </View>;
 }
 
-const Clip = memo(function Clip({ post, lens, lensContext, signedIn, height, active, mounted, muted, onToggleMute, onFailed }: { post: SocialPost; lens: FeedLens; lensContext?: LensContext; signedIn: boolean; height: number; active: boolean; mounted: boolean; muted: boolean; onToggleMute: () => void; onFailed: (id: string) => void }) {
+const Clip = memo(function Clip({ post, viewerId, lens, lensContext, signedIn, height, active, mounted, muted, onToggleMute, onFailed }: { post: SocialPost; viewerId?: string; lens: FeedLens; lensContext?: LensContext; signedIn: boolean; height: number; active: boolean; mounted: boolean; muted: boolean; onToggleMute: () => void; onFailed: (id: string) => void }) {
   const media = post.media?.find((item) => item.kind === 'video');
   const [why, setWhy] = useState(false);
+  const [safety, setSafety] = useState(false);
   const actions = usePostEngagement(post, signedIn);
   const { setCommentsOpen, setNotice } = actions;
-  useEffect(() => { if (!active) { setWhy(false); setCommentsOpen(false); setNotice(''); } }, [active, setCommentsOpen, setNotice]);
+  useEffect(() => { if (!active) { setWhy(false); setSafety(false); setCommentsOpen(false); setNotice(''); } }, [active, setCommentsOpen, setNotice]);
   const original = safeHttpsUrl(post.provenance.canonicalURL);
+  // Open Media's own clips can be reported and their authors blocked; other networks' authors can be hidden.
+  const nativeClip = post.provenance.connectorId === 'open-media';
+  const own = Boolean(nativeClip && viewerId && viewerId === post.author.id);
   const network = sourceName(post.provenance.connectorId);
   const translation = useTranslation(post.id, [post.title ?? post.body]);
   const explanation = useMemo(() => why ? explainFeedPost(post, lens, lensContext) : undefined, [why, post, lens, lensContext]);
@@ -195,10 +205,11 @@ const Clip = memo(function Clip({ post, lens, lensContext, signedIn, height, act
     <View pointerEvents="box-none" style={styles.rail}>
       {engagement ? <>
         <RailButton icon={engagement.liked ? 'heart' : 'heart-outline'} label="Like" count={engagement.likes} active={Boolean(engagement.liked)} busy={actions.busy === 'like'} onPress={() => void actions.toggle('like')} />
-        <RailButton icon="chatbubble" label="Comments" count={engagement.replies} active={actions.commentsOpen} activeColor="#FFFFFF" onPress={actions.openComments} />
+        <RailButton icon="chatbubble" label="Comments" count={engagement.replies} active={actions.commentsOpen} activeColor="#FFFFFF" onPress={() => { setSafety(false); actions.openComments(); }} />
         <RailButton icon="repeat" label="Reshare" count={engagement.reposts} active={Boolean(engagement.reshared)} activeColor="#30D158" busy={actions.busy === 'reshare'} onPress={() => void actions.toggle('reshare')} />
       </> : null}
       <RailButton icon="share-outline" label={Platform.OS === 'web' ? `Open on ${network}` : 'Share'} onPress={share} />
+      {own ? null : <RailButton icon="ellipsis-horizontal" label="Report or block" active={safety} activeColor="#FFFFFF" onPress={() => { setCommentsOpen(false); setSafety((value) => !value); }} />}
     </View>
 
     <View pointerEvents="box-none" style={styles.overlay}>
@@ -231,6 +242,7 @@ const Clip = memo(function Clip({ post, lens, lensContext, signedIn, height, act
       </View> : null}
     </View>
 
+    {safety ? <View style={styles.safety}><SafetyPanel tone="dark" subject="clip" handle={post.author.handle} hideKey={hiddenKey(post.provenance.connectorId, post.author)} blockId={nativeClip && signedIn ? post.author.id : undefined} onReport={nativeClip && signedIn ? (reason) => reportPost(post.id, reason) : undefined} reportNote={nativeClip && !signedIn ? 'Sign in to report it to Open Media. You can hide its author on this device now.' : undefined} onClose={() => setSafety(false)} /></View> : null}
     {actions.commentsOpen ? <ClipComments post={post} route={actions.routes.comment} signedIn={signedIn} count={engagement?.replies ?? 0} maxHeight={height * 0.62} onClose={() => setCommentsOpen(false)} setEngagement={actions.setEngagement} /> : null}
   </View>;
 });
@@ -266,6 +278,7 @@ const styles = StyleSheet.create({
   why: { marginTop: 4, padding: 12, gap: 3, borderRadius: 12, backgroundColor: 'rgba(20,20,20,0.85)' },
   whyText: { color: '#E8E8E3', fontSize: 12, lineHeight: 17 },
   whyNote: { marginTop: 4, color: '#A4A49E', fontSize: 11, lineHeight: 15 },
+  safety: { position: 'absolute', left: 12, right: 12, bottom: 24 },
   newClips: { position: 'absolute', zIndex: 10, top: 16, alignSelf: 'center', minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, borderRadius: 18, backgroundColor: '#FFFFFF' },
   newClipsText: { color: '#111111', fontSize: 13, fontWeight: '700' },
   status: { alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#000000' },

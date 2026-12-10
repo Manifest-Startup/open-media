@@ -28,7 +28,6 @@ import {
   searchOpenMediaProfiles,
   sendOpenMediaMessage,
   setMessageReaction,
-  setUserBlocked,
   startDirectConversation,
   subscribeToOpenMediaMessages,
   unsubscribeFromOpenMediaMessages,
@@ -64,6 +63,7 @@ const OpenMediaMessages = lazyComponent(() => import("./OpenMediaMessages").then
 const OpenMediaProfile = lazyComponent(() => import("./OpenMediaUtilities").then((module) => module.OpenMediaProfile));
 const OpenMediaSettings = lazyComponent(() => import("./OpenMediaUtilities").then((module) => module.OpenMediaSettings));
 import { PeopleProvider, PersonTarget, useContactsStore } from "./people";
+import { blockPerson, setBlockedIds, useHiddenPeople } from "./blockedPeople";
 import { createLayerSlot, LayerSlotContext, LayerSlotView, type SlotState, StackBase, StackPage, useStackEntries, useStackMotion } from "./stack";
 import { encounterForConversation, ownEmails } from "../domain/people";
 import { mergeByContact, recipientSuggestions } from "../domain/contactMerge";
@@ -196,7 +196,10 @@ export function OpenMediaApp({
   >([]);
   const [messagesLoading, setMessagesLoading] = useState(() => !nativeConversations.length);
   const [messagesError, setMessagesError] = useState("");
-  const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
+  const hiddenPeople = useHiddenPeople();
+  const blockedUserIds = useMemo(() => [...hiddenPeople.ids], [hiddenPeople.ids]);
+  // Another account (or signing out) starts with nobody blocked until its own list loads.
+  useEffect(() => () => setBlockedIds([]), [currentUserId]);
   const refreshSequence = useRef(0);
   // What the last load returned, so a reload that changed nothing doesn't re-render the app.
   const nativeSignature = useRef("");
@@ -260,7 +263,7 @@ export function OpenMediaApp({
         const blockedKey = blocked.join(",");
         if (blockedKey !== blockedSignature.current) {
           blockedSignature.current = blockedKey;
-          setBlockedUserIds(blocked);
+          setBlockedIds(blocked);
         }
       }
     } catch (error) {
@@ -522,7 +525,7 @@ export function OpenMediaApp({
   );
   const updateBlock = useCallback(
     async (personId: string, blocked: boolean) => {
-      await setUserBlocked(personId, blocked);
+      await blockPerson(personId, blocked);
       await Promise.all([refreshMessages(), feed.refresh()]);
     },
     [refreshMessages, feed.refresh],

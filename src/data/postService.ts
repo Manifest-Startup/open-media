@@ -107,3 +107,9 @@ export async function reportPost(postId: string, reason: PostReportReason, detai
   const { error } = await requireClient().rpc('open_media_report_post', { p_post_id: postId, p_reason: reason, p_details: details });
   if (error) throw error;
 }
+
+/** Reports a comment (on a post or a web feed item) to Open Media's review queue. */
+export async function reportComment(commentId: string, reason: PostReportReason, details = ''): Promise<void> {
+  const { error } = await requireClient().rpc('open_media_report_comment', { p_comment_id: commentId, p_reason: reason, p_details: details });
+  if (error) throw error;
+}

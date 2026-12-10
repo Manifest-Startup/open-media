@@ -127,6 +127,15 @@ export async function listBlockedUserIds(): Promise<string[]> {
   );
 }
 
+/** The people the signed-in person blocked, with their handles (their profiles are hidden from them). */
+export async function listBlockedPeople(): Promise<Array<{ id: string; handle: string }>> {
+  const { data, error } = await requireClient().rpc("open_media_my_blocked_people");
+  if (error) throw error;
+  return ((data ?? []) as Array<{ id: string; handle: string }>).filter(
+    (row) => typeof row.id === "string" && typeof row.handle === "string",
+  );
+}
+
 export async function setUserBlocked(
   userId: string,
   blocked: boolean,
@@ -153,6 +162,20 @@ export async function reportConversation(
       p_details: "",
     },
   );
+  if (error) throw error;
+}
+
+/** Reports an Open Media account (from their profile) to Open Media's review queue. */
+export async function reportPerson(
+  userId: string,
+  reason: "harassment" | "spam" | "other",
+  details = "",
+): Promise<void> {
+  const { error } = await requireClient().rpc("open_media_report_person", {
+    p_user_id: userId,
+    p_reason: reason,
+    p_details: details,
+  });
   if (error) throw error;
 }
 

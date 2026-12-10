@@ -17,6 +17,11 @@ import { useConnectedHandles } from './useCrossPosting';
 import { TranslationNote, useTranslation } from './useTranslation';
 import { Loader } from './Loader';
 import { lightHaptic } from './haptics';
+import { useHiddenPeople } from './blockedPeople';
+import { usePeople } from './people';
+import { SafetyPanel } from './SafetyPanel';
+import { reportComment } from '../data/postService';
+import { hiddenKey, openMediaNetwork, withoutHidden } from '../domain/blocking';
 
 const zero: PostEngagement = { replies: 0, reposts: 0, likes: 0, liked: false, reshared: false };
 
@@ -205,17 +210,37 @@ export function useComments({ post, route, onCommented, onLoaded }: CommentsInpu
       setSending(false);
     }
   };
-  return { native, listed, comments, error, draft, setDraft, sending, sent, send };
+  // Comments by people the viewer blocked or hid are left out at once (App Store Review Guideline 1.2).
+  const hidden = useHiddenPeople();
+  const shown = useMemo(() => comments && withoutHidden(comments, hidden, (comment) => commentNetwork(comment, native, post)), [comments, hidden, native, post]);
+  return { native, listed, comments: shown, error, draft, setDraft, sending, sent, send };
 }
 
 export type CommentsState = ReturnType<typeof useComments>;
 
+/** Where a comment's author lives: Open Media (its own posts and web feed items) unless the comment was read from another network. */
+function commentNetwork(comment: PostComment, native: boolean, post: SocialPost): string {
+  return comment.network ?? (native ? openMediaNetwork : post.provenance.connectorId);
+}
+
 /** One comment: who, when, and the text in the reader's language. */
 export const CommentRow = memo(function CommentRow({ comment, post, native }: { comment: PostComment; post: SocialPost; native: boolean }) {
+  const { colors } = useOpenMediaTheme();
   const styles = useThemedStyles(createStyles);
+  const me = usePeople()?.me;
+  const [safety, setSafety] = useState(false);
+  // Comments kept in Open Media can be reported and their authors blocked; replies read from another network can be hidden.
+  const network = commentNetwork(comment, native, post);
+  const openMedia = network === openMediaNetwork;
+  const signedIn = Boolean(me?.id);
+  const own = Boolean(openMedia && me?.id && me.id === comment.author.id);
   return <View style={styles.comment}>
-    <Text numberOfLines={1} style={styles.commentMeta}><Text style={styles.commentAuthor}>{comment.author.displayName}</Text> {comment.author.handle} · {formatRelativeTime(comment.createdAt)}{native && comment.network === 'farcaster' ? ' · on Farcaster' : comment.farcasterHash ? ' · also on Farcaster' : ''}</Text>
+    <View style={styles.commentTop}>
+      <Text numberOfLines={1} style={[styles.commentMeta, styles.commentMetaText]}><Text style={styles.commentAuthor}>{comment.author.displayName}</Text> {comment.author.handle} · {formatRelativeTime(comment.createdAt)}{native && comment.network === 'farcaster' ? ' · on Farcaster' : comment.farcasterHash ? ' · also on Farcaster' : ''}</Text>
+      {own ? null : <Pressable accessibilityRole="button" accessibilityLabel={`Report or block ${comment.author.handle}`} accessibilityState={{ expanded: safety }} hitSlop={8} onPress={() => setSafety((value) => !value)}><Ionicons name="ellipsis-horizontal" size={16} color={colors.textSecondary} /></Pressable>}
+    </View>
     <CommentBody comment={comment} source={comment.network ?? post.provenance.connectorId} style={styles.commentBody} />
+    {safety ? <SafetyPanel subject="comment" handle={comment.author.handle} hideKey={hiddenKey(network, comment.author)} blockId={openMedia && signedIn ? comment.author.id : undefined} onReport={openMedia && signedIn ? (reason) => reportComment(comment.id, reason) : undefined} reportNote={openMedia && !signedIn ? 'Sign in to report it to Open Media. You can hide its author on this device now.' : undefined} onClose={() => setSafety(false)} /> : null}
   </View>;
 });
 
@@ -268,6 +293,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   error: { color: colors.danger, fontSize: 12, lineHeight: 17 },
   comments: { marginTop: 10, padding: 12, gap: 10, borderRadius: 14, backgroundColor: colors.chrome },
   comment: { gap: 2 },
+  commentTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  commentMetaText: { flex: 1 },
   commentAuthor: { color: colors.text, fontWeight: '700' },
   commentMeta: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
   commentBody: { color: colors.text, fontSize: 15, lineHeight: 21 },
