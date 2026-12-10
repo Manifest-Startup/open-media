@@ -525,6 +525,7 @@ Open Media is an open-source project in public beta. These terms describe how it
 
 ## Your content and your account
 
+- You must be at least 13 years old to use Open Media.
 - What you post, send and save stays yours. You can export it (Profile → Export my data, or \`${origin}/v1/me/export\`) and delete your account at any time.
 - Posts and profiles are public unless your account is private. Messages, email, chats and contacts are private to you; see [privacy](${origin}/privacy).
 
