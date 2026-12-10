@@ -478,6 +478,9 @@ This page describes how Open Media handles data, based on how the app and this A
 ## Private by design
 
 - Messages between Open Media users, connected email, bridged chats and contacts are never public. Contacts are encrypted on the server and readable only by their owner.
+- **Your address book:** only if you allow access to Contacts, the app uploads the names, email addresses and phone numbers in your address book to your account (encrypted, readable only by you) so it can show which contacts are on Open Media, match message senders and suggest contact cleanups. To find which contacts are on Open Media, their email addresses and phone numbers are checked against Open Media accounts. You can delete any uploaded contact at any time, and deleting your account deletes them.
+- **Dictation:** when you tap the mic, the recording is sent to a speech-to-text model run on Cloudflare Workers AI (Whisper) to turn it into text. The audio is not stored by Open Media.
+- **Search history** stays on your device.
 - Identity verification uses Stripe Identity; Stripe keeps the document and selfie, and Open Media keeps only the result.
 - Payments go through Stripe or the person's own wallet. Open Media never stores card numbers, bank details, seed phrases or private keys.
 - The feed is never ranked on private messages, ID documents, precise location or inferred sensitive traits, and every ranked post explains itself with "Why this?".

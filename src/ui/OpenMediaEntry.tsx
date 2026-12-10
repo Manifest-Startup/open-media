@@ -7,7 +7,7 @@ import { Text, TextInput } from './Text';
 
 import { authenticatorStepFactor, completeAuthenticatorStep, completePasskeyStep, completeRecoveryCodeStep, confirmSignUp, forgetPendingPasswordReset, passwordResetWaitingForPasskey, passkeyStepNeeded, passkeysSupportedHere, resetPasswordWithCode, sendPasswordResetCode, signInWithPassword, signUpWithPassword } from '../auth/accountSecurity';
 import { passwordProblem } from '../domain/passwordRules';
-import { communityRulesUrl, termsUrl, zeroToleranceLine } from '../domain/terms';
+import { communityRulesUrl, privacyUrl, termsUrl, zeroToleranceLine } from '../domain/terms';
 import { completeHandedOffSignIn, completeSignInURL, getSupabaseClient, localAutoSignInAvailable, sendSignInLink, signInEmailHasCode, SignInHandedOff, signOut, verifySignInCode, waitForLocalSignIn } from '../auth/supabase';
 import { getCurrentProfile, OpenMediaProfile, saveCurrentProfile } from '../data/openMediaService';
 import { clearLaunchCache, readLaunchCache, writeLaunchCache } from '../data/launchCache';
@@ -251,7 +251,7 @@ function TermsAgreement({ agreed, onChange, newAccount }: { agreed: boolean; onC
     <Text style={styles.termsStrong}>{zeroToleranceLine}</Text>
     <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} accessibilityLabel={`I agree to the Terms of Use and Community Rules. ${zeroToleranceLine}`} onPress={() => onChange(!agreed)} style={styles.termsRow}>
       <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={22} color={colors.text} />
-      <Text style={styles.termsText}>I agree to the <Text accessibilityRole="link" onPress={() => open(termsUrl)} style={styles.termsLink}>Terms of Use</Text> and <Text accessibilityRole="link" onPress={() => open(communityRulesUrl)} style={styles.termsLink}>Community Rules</Text>{newAccount ? '' : ' (needed if this email makes a new account)'}. Objectionable content and abusive users are removed, and reports are reviewed within 24 hours.</Text>
+      <Text style={styles.termsText}>I agree to the <Text accessibilityRole="link" onPress={() => open(termsUrl)} style={styles.termsLink}>Terms of Use</Text> and <Text accessibilityRole="link" onPress={() => open(communityRulesUrl)} style={styles.termsLink}>Community Rules</Text>{newAccount ? '' : ' (needed if this email makes a new account)'}. Objectionable content and abusive users are removed, and reports are reviewed within 24 hours. See how we handle your data in the <Text accessibilityRole="link" onPress={() => open(privacyUrl)} style={styles.termsLink}>Privacy Policy</Text>.</Text>
     </Pressable>
   </View>;
 }

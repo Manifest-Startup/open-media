@@ -6,6 +6,7 @@
 
 export const termsUrl = 'https://openmedia.site/terms';
 export const communityRulesUrl = 'https://openmedia.site/terms#community-rules';
+export const privacyUrl = 'https://openmedia.site/privacy';
 export const termsVersion = '2026-12-09';
 
 /** The line every new account agrees to, word for word. */
