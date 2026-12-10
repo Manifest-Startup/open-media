@@ -7,7 +7,7 @@ import { ClipComments } from './ClipComments';
 import { SafetyPanel } from './SafetyPanel';
 import { useHiddenPeople } from './blockedPeople';
 import { reportPost } from '../data/postService';
-import { withoutHidden } from '../domain/blocking';
+import { hiddenKey, postNetwork, withoutHidden } from '../domain/blocking';
 import { lightHaptic } from './haptics';
 import { PersonLink, targetForPost } from './people';
 import { Text } from './Text';
@@ -76,7 +76,7 @@ export function ClipsView({ sessionKey, lens = rawLens, lensContext }: { session
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   // People the viewer blocked or hid disappear at once (App Store Review Guideline 1.2).
   const hidden = useHiddenPeople();
-  const visible = useMemo(() => withoutHidden(ordered, hidden).filter((post) => !failed.has(post.id)), [ordered, hidden, failed]);
+  const visible = useMemo(() => withoutHidden(ordered, hidden, postNetwork).filter((post) => !failed.has(post.id)), [ordered, hidden, failed]);
 
   useEffect(() => { if (visible.length && active >= visible.length - 3 && clips.hasMore && !clips.loadingMore && !clips.loading) clips.loadMore(); }, [active, visible.length, clips.hasMore, clips.loadingMore, clips.loading, clips.loadMore]);
 
@@ -242,7 +242,7 @@ const Clip = memo(function Clip({ post, viewerId, lens, lensContext, signedIn, h
       </View> : null}
     </View>
 
-    {safety ? <View style={styles.safety}><SafetyPanel tone="dark" subject="clip" handle={post.author.handle} blockId={nativeClip && signedIn ? post.author.id : undefined} onReport={nativeClip && signedIn ? (reason) => reportPost(post.id, reason) : undefined} reportNote={nativeClip && !signedIn ? 'Sign in to report it to Open Media. You can hide its author on this device now.' : undefined} onClose={() => setSafety(false)} /></View> : null}
+    {safety ? <View style={styles.safety}><SafetyPanel tone="dark" subject="clip" handle={post.author.handle} hideKey={hiddenKey(post.provenance.connectorId, post.author)} blockId={nativeClip && signedIn ? post.author.id : undefined} onReport={nativeClip && signedIn ? (reason) => reportPost(post.id, reason) : undefined} reportNote={nativeClip && !signedIn ? 'Sign in to report it to Open Media. You can hide its author on this device now.' : undefined} onClose={() => setSafety(false)} /></View> : null}
     {actions.commentsOpen ? <ClipComments post={post} route={actions.routes.comment} signedIn={signedIn} count={engagement?.replies ?? 0} maxHeight={height * 0.62} onClose={() => setCommentsOpen(false)} setEngagement={actions.setEngagement} /> : null}
   </View>;
 });

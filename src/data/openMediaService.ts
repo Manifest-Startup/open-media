@@ -127,6 +127,15 @@ export async function listBlockedUserIds(): Promise<string[]> {
   );
 }
 
+/** The people the signed-in person blocked, with their handles (their profiles are hidden from them). */
+export async function listBlockedPeople(): Promise<Array<{ id: string; handle: string }>> {
+  const { data, error } = await requireClient().rpc("open_media_my_blocked_people");
+  if (error) throw error;
+  return ((data ?? []) as Array<{ id: string; handle: string }>).filter(
+    (row) => typeof row.id === "string" && typeof row.handle === "string",
+  );
+}
+
 export async function setUserBlocked(
   userId: string,
   blocked: boolean,

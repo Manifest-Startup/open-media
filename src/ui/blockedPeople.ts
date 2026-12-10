@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 
 import { setUserBlocked } from '../data/openMediaService';
-import { handleKey, HiddenPeople, nobodyHidden } from '../domain/blocking';
+import { HiddenPeople, nobodyHidden } from '../domain/blocking';
 
 /**
  * Who the viewer blocked or hid, shared by every screen (App Store Review Guideline 1.2).
@@ -10,30 +10,31 @@ import { handleKey, HiddenPeople, nobodyHidden } from '../domain/blocking';
  * Open Media accounts are blocked on the server (`setUserBlocked`), which also stops their posts,
  * comments and messages reaching the viewer; the IDs are kept here so Feed, Clips, comments and
  * profiles hide them the moment the viewer blocks. Authors on other networks can't be blocked on
- * Open Media's server, so hiding them is kept on this device (bounded to `maxHiddenHandles`).
+ * Open Media's server, so hiding them is kept on this device by network and handle (`hiddenKey`,
+ * bounded to `maxHidden`). Signed out, an Open Media author can be hidden the same way, by account ID.
  */
 
-const storageKey = 'open-media.hidden-handles';
-const maxHiddenHandles = 500;
+const storageKey = 'open-media.hidden-authors';
+const maxHidden = 500;
 
 let state: HiddenPeople = nobodyHidden;
-let handlesLoaded = false;
+let keysLoaded = false;
 const listeners = new Set<() => void>();
 
 const emit = (next: HiddenPeople) => { state = next; for (const listener of listeners) listener(); };
 
-function loadHandles() {
-  if (handlesLoaded) return;
-  handlesLoaded = true;
+function loadKeys() {
+  if (keysLoaded) return;
+  keysLoaded = true;
   AsyncStorage.getItem(storageKey).then((value) => {
     const saved = value ? JSON.parse(value) as unknown : [];
     if (!Array.isArray(saved) || !saved.length) return;
-    const handles = new Set([...state.handles, ...saved.filter((item): item is string => typeof item === 'string').map(handleKey)]);
-    emit({ ...state, handles });
+    const keys = new Set([...state.keys, ...saved.filter((item): item is string => typeof item === 'string' && item.includes(':'))]);
+    emit({ ...state, keys });
   }).catch(() => undefined);
 }
 
-const subscribe = (listener: () => void) => { loadHandles(); listeners.add(listener); return () => { listeners.delete(listener); }; };
+const subscribe = (listener: () => void) => { loadKeys(); listeners.add(listener); return () => { listeners.delete(listener); }; };
 const snapshot = () => state;
 
 /** The people the viewer blocked or hid; re-renders when that changes. */
@@ -55,13 +56,12 @@ export async function blockPerson(personId: string, blocked: boolean): Promise<v
   emit({ ...state, ids });
 }
 
-/** Hides or shows an author from another network on this device. */
-export function hideHandle(handle: string, hidden: boolean) {
-  const key = handleKey(handle);
-  if (!key) return;
-  const handles = new Set(state.handles);
-  if (hidden) handles.add(key); else handles.delete(key);
-  const kept = [...handles].slice(-maxHiddenHandles);
-  emit({ ...state, handles: new Set(kept) });
+/** Hides or shows one identity (a `hiddenKey`) on this device. */
+export function hideAuthor(key: string, hidden: boolean) {
+  if (!key.includes(':')) return;
+  const keys = new Set(state.keys);
+  if (hidden) keys.add(key); else keys.delete(key);
+  const kept = [...keys].slice(-maxHidden);
+  emit({ ...state, keys: new Set(kept) });
   AsyncStorage.setItem(storageKey, JSON.stringify(kept)).catch(() => undefined);
 }

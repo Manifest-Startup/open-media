@@ -22,9 +22,9 @@ import { Text } from './Text';
 import { VerifiedSeal, personVerification } from './VerifiedSeal';
 import { WebFeedProfile } from './WebFeedProfile';
 import { SafetyPanel } from './SafetyPanel';
-import { blockPerson, hideHandle, useHiddenPeople } from './blockedPeople';
-import { reportPerson } from '../data/openMediaService';
-import { handleKey, withoutHidden } from '../domain/blocking';
+import { blockPerson, hideAuthor, useHiddenPeople } from './blockedPeople';
+import { listBlockedPeople, reportPerson } from '../data/openMediaService';
+import { handleKey, hiddenKey, postNetwork, withoutHidden } from '../domain/blocking';
 
 /**
  * The unified profile (ADR 0013): one view of a person, built for the viewer. The top shows what
@@ -53,6 +53,9 @@ function PersonView({ target, viewerId, onBack, onClose, onMessage }: PersonProf
   const [editing, setEditing] = useState(Boolean(target.editing));
   const [safety, setSafety] = useState(false);
   const [unblockError, setUnblockError] = useState('');
+  // An account the viewer blocked has no public profile for them, so it is found in their own block list.
+  const [blockedAccount, setBlockedAccount] = useState<{ id: string; handle: string }>();
+  const [reload, setReload] = useState(0);
   const hidden = useHiddenPeople();
 
   const handle = target.ref.kind === 'open_media' || target.ref.kind === 'network' ? target.ref.handle.replace(/^@/, '') : undefined;
@@ -74,7 +77,14 @@ function PersonView({ target, viewerId, onBack, onClose, onMessage }: PersonProf
     if (!omHandle) { setPerson(null); return; }
     loadPublicPerson(omHandle).then((value) => { if (active) { setPerson(value ?? null); setFollow(value?.followStatus ?? null); } }).catch(() => { if (active) setPerson(null); });
     return () => { active = false; };
-  }, [omHandle]);
+  }, [omHandle, reload]);
+  useEffect(() => {
+    setBlockedAccount(undefined);
+    if (person !== null || !omHandle || !viewerId) return;
+    let active = true;
+    listBlockedPeople().then((blocked) => { if (active) setBlockedAccount(blocked.find((item) => handleKey(item.handle) === handleKey(omHandle))); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [person, omHandle, viewerId]);
 
   const sources = useMemo(() => sourcesFor(refs, person ?? undefined), [refs.map(refKey).join('|'), person]);
   const sourceKey = sources.map((source) => source.kind === 'open_media' ? `om:${source.handle}` : `${source.network}:${source.handle}`).join('|');
@@ -95,7 +105,7 @@ function PersonView({ target, viewerId, onBack, onClose, onMessage }: PersonProf
   const avatar = person?.avatarUrl ?? target.avatarUrl;
   const where = target.ref.kind === 'network' ? networks[target.ref.network].displayName : target.ref.kind === 'open_media' ? 'Open Media' : undefined;
   const sourceLabel = (source: TimelineSource) => source.kind === 'open_media' ? 'Open Media' : networks[source.network].displayName;
-  const visible = withoutHidden(posts ?? [], hidden).filter((post) => filter === 'all' || post.provenance.connectorId === filter);
+  const visible = withoutHidden(posts ?? [], hidden, postNetwork).filter((post) => filter === 'all' || post.provenance.connectorId === filter);
   const filters = ['all', ...new Set(sources.map((source) => source.kind === 'open_media' ? 'open-media' : source.network))];
   const suggestions = contacts?.suggestions.filter((item) => refKey(item.ref) === refKey(target.ref)) ?? [];
   const external = target.ref.kind === 'network' ? posts?.find((post) => post.provenance.canonicalURL)?.provenance.canonicalURL : undefined;
@@ -103,13 +113,17 @@ function PersonView({ target, viewerId, onBack, onClose, onMessage }: PersonProf
   const locked = Boolean(person && !person.canView);
   // Report and Block (App Store Review Guideline 1.2): an Open Media account is blocked on the
   // server; a person known only by another network's handle is hidden on this device.
-  const blockedHere = Boolean(person && hidden.ids.has(person.id));
-  const hiddenHere = !person && Boolean(handle && hidden.handles.has(handleKey(handle)));
-  const canBlock = !self && !isDraft && Boolean(person ? viewerId : handle && target.ref.kind !== 'email' && target.ref.kind !== 'phone');
+  const deviceKey = target.ref.kind === 'network' && handle ? hiddenKey(target.ref.network, { id: '', handle }) : undefined;
+  const blockedHere = person ? hidden.ids.has(person.id) : Boolean(blockedAccount);
+  const hiddenHere = !person && !blockedAccount && Boolean(deviceKey && hidden.keys.has(deviceKey));
+  const canBlock = !self && !isDraft && Boolean(person ? viewerId : deviceKey);
   const unblock = async () => {
     setUnblockError('');
-    try { if (person) await blockPerson(person.id, false); else if (handle) hideHandle(handle, false); }
-    catch (reason) { setUnblockError(reason instanceof Error ? reason.message : 'That didn’t work. Try again.'); }
+    try {
+      if (person) await blockPerson(person.id, false);
+      else if (blockedAccount) { await blockPerson(blockedAccount.id, false); setBlockedAccount(undefined); setReload((value) => value + 1); }
+      else if (deviceKey) hideAuthor(deviceKey, false);
+    } catch (reason) { setUnblockError(reason instanceof Error ? reason.message : 'That didn’t work. Try again.'); }
   };
 
   // A Farcaster person can be followed from here with the connected Farcaster account (ADR 0039).
@@ -193,7 +207,7 @@ function PersonView({ target, viewerId, onBack, onClose, onMessage }: PersonProf
         {external ? <Pressable accessibilityRole="link" onPress={() => { Linking.openURL(external).catch(() => undefined); }} style={styles.button}><Text style={styles.buttonText}>Open on {where}</Text><Ionicons name="open-outline" size={14} color={colors.text} /></Pressable> : null}
         {canBlock && !blockedHere && !hiddenHere ? <Pressable accessibilityRole="button" accessibilityLabel="Report or block" accessibilityState={{ expanded: safety }} onPress={() => setSafety((value) => !value)} style={styles.button}><Ionicons name="ellipsis-horizontal" size={16} color={colors.text} /></Pressable> : null}
       </View>
-      {safety && !blockedHere && !hiddenHere ? <View style={styles.safety}><SafetyPanel subject="person" handle={person?.handle ?? handle ?? ''} blockId={person && viewerId ? person.id : undefined} onReport={person && viewerId ? (reason) => reportPerson(person.id, reason === 'harassment' || reason === 'spam' ? reason : 'other') : undefined} onDone={() => setSafety(false)} onClose={() => setSafety(false)} /></View> : null}
+      {safety && !blockedHere && !hiddenHere ? <View style={styles.safety}><SafetyPanel subject="person" handle={person?.handle ?? handle ?? ''} hideKey={person ? hiddenKey('open-media', person) : deviceKey ?? ''} blockId={person && viewerId ? person.id : undefined} onReport={person && viewerId ? (reason) => reportPerson(person.id, reason === 'harassment' || reason === 'spam' ? reason : 'other') : undefined} onDone={() => setSafety(false)} onClose={() => setSafety(false)} /></View> : null}
       {blockedHere || hiddenHere ? <View style={styles.safety}>
         <Text style={styles.small}>{blockedHere ? 'You blocked this person. You don’t see their posts, clips or comments, and neither of you can message the other.' : 'You hid this person on this device.'}</Text>
         <Pressable accessibilityRole="button" onPress={unblock} style={[styles.button, styles.unblock]}><Text style={styles.buttonText}>{blockedHere ? 'Unblock' : 'Show again'}</Text></Pressable>

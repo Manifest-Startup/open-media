@@ -242,6 +242,8 @@ type SignInMode = 'password' | 'code';
  * Creating an account needs explicit agreement to the terms and community rules (App Store Review
  * Guideline 1.2): an unticked box, and the button stays off until it is ticked.
  */
+const mustAgree = 'Tick the box to agree to the Terms of Use and Community Rules first.';
+
 function TermsAgreement({ agreed, onChange, newAccount }: { agreed: boolean; onChange: (agreed: boolean) => void; newAccount: boolean }) {
   const { colors } = useOpenMediaTheme(); const styles = createStyles(colors);
   const open = (url: string) => { Linking.openURL(url).catch(() => undefined); };
@@ -269,6 +271,8 @@ function EmailCodeSignIn({ error, onError, onBack, onMatrixDemo, initialEmail, o
   const [email, setEmail] = useState(initialEmail); const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false);
   // An email code also creates an account for a new address, so it needs the same agreement.
   const [agreed, setAgreed] = useState(false);
+  // “I already have a code” skips the first send, so the agreement is asked for again next to “Send a new code”.
+  const [skippedSend, setSkippedSend] = useState(false);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const validCode = /^\d{6,10}$/.test(code.replace(/\s+/g, ''));
   const hasCode = signInEmailHasCode();
@@ -283,7 +287,9 @@ function EmailCodeSignIn({ error, onError, onBack, onMatrixDemo, initialEmail, o
   // Each new request (or leaving this screen) stops the previous request's background wait.
   const attempt = useRef(0);
   useEffect(() => () => { attempt.current += 1; }, []);
+  // Every send can create an account for a new address, so none goes out before the person agrees.
   const sendLink = () => run(async () => {
+    if (!agreed) throw new Error(mustAgree);
     const requestedAt = new Date();
     const thisAttempt = ++attempt.current;
     await sendSignInLink(email.trim());
@@ -326,11 +332,12 @@ function EmailCodeSignIn({ error, onError, onBack, onMatrixDemo, initialEmail, o
       ? <><View style={styles.success} accessibilityLiveRegion="polite"><Text style={styles.successTitle}>Check your email</Text><Text style={styles.successCopy}>{hasCode ? `We sent a sign-in link and code to ${email.trim()}. ${localAutoSignInAvailable() ? 'This window signs in by itself as soon as it arrives, even if you open the link in another browser. You can also type the code below.' : `Open the link ${here}, or type the code below. The code works on any device.`}` : `We sent a sign-in link to ${email.trim()}. Open it ${here} to sign in.`}</Text></View>
         {hasCode ? <><Text style={styles.label}>Code from the email</Text><TextInput accessibilityLabel="Sign-in code" autoComplete="one-time-code" textContentType="oneTimeCode" keyboardType="number-pad" inputMode="numeric" maxLength={12} returnKeyType="go" onSubmitEditing={validCode && !busy ? submitCode : undefined} value={code} onChangeText={(value) => setCode(value.replace(/[^\d\s]/g, ''))} placeholder="123456" placeholderTextColor={colors.textTertiary} style={[styles.input, styles.codeInput]} />
         <Pressable accessibilityRole="button" disabled={busy || !validCode} onPress={submitCode} style={[styles.primary, (busy || !validCode) && styles.disabled]}>{busy ? <Loader color={colors.surface} /> : <Text style={styles.primaryText}>Sign in with code</Text>}</Pressable></> : null}
-        <View style={styles.inlineActions}><Pressable accessibilityRole="button" disabled={busy} onPress={sendLink}><Text style={styles.textButton}>{hasCode ? 'Send a new code' : 'Send a new link'}</Text></Pressable><Pressable accessibilityRole="button" disabled={busy} onPress={() => { setSent(false); setCode(''); onError(''); }}><Text style={styles.textButton}>Use a different email</Text></Pressable></View></>
+        {skippedSend ? <TermsAgreement agreed={agreed} onChange={setAgreed} newAccount={false} /> : null}
+        <View style={styles.inlineActions}><Pressable accessibilityRole="button" disabled={busy || !agreed} onPress={sendLink}><Text style={styles.textButton}>{hasCode ? 'Send a new code' : 'Send a new link'}</Text></Pressable><Pressable accessibilityRole="button" disabled={busy} onPress={() => { setSent(false); setCode(''); onError(''); }}><Text style={styles.textButton}>Use a different email</Text></Pressable></View></>
       : <><Text style={styles.label}>Email</Text><TextInput accessibilityLabel="Email" autoCapitalize="none" autoComplete="email" keyboardType="email-address" returnKeyType="send" onSubmitEditing={validEmail && agreed && !busy ? sendLink : undefined} value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={colors.textTertiary} style={styles.input} />
         <TermsAgreement agreed={agreed} onChange={setAgreed} newAccount={false} />
         <Pressable accessibilityRole="button" disabled={busy || !validEmail || !agreed} onPress={sendLink} style={[styles.primary, (busy || !validEmail || !agreed) && styles.disabled]}>{busy ? <Loader color={colors.surface} /> : <Text style={styles.primaryText}>Continue with email</Text>}</Pressable>
-        <View style={styles.inlineActions}>{hasCode ? <Pressable accessibilityRole="button" disabled={!validEmail} onPress={() => { onError(''); setSent(true); }}><Text style={[styles.textButton, !validEmail && styles.disabled]}>I already have a code</Text></Pressable> : <View />}<Pressable accessibilityRole="button" onPress={onUsePassword}><Text style={styles.textButton}>Use a password instead</Text></Pressable></View></>}
+        <View style={styles.inlineActions}>{hasCode ? <Pressable accessibilityRole="button" disabled={!validEmail} onPress={() => { onError(''); setSkippedSend(true); setSent(true); }}><Text style={[styles.textButton, !validEmail && styles.disabled]}>I already have a code</Text></Pressable> : <View />}<Pressable accessibilityRole="button" onPress={onUsePassword}><Text style={styles.textButton}>Use a password instead</Text></Pressable></View></>}
     {error ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text> : null}
     {onMatrixDemo ? <><View style={styles.divider}><View style={styles.dividerLine} /><Text style={styles.dividerText}>OR</Text><View style={styles.dividerLine} /></View><Pressable accessibilityRole="button" onPress={onMatrixDemo} style={styles.secondary}><Text style={styles.secondaryText}>Try the local Matrix sandbox</Text></Pressable></> : null}
     <Pressable accessibilityRole="button" onPress={() => { onError(''); onBack(); }} style={styles.secondary}><Text style={styles.secondaryText}>Keep browsing without an account</Text></Pressable><Text style={styles.privacy}>Posts and profiles on Open Media are public. Messages stay private. No social passwords are stored in the app, and connections appear only when an official API or open protocol supports them.</Text></View></EntryShell>;
@@ -389,7 +396,9 @@ function PasswordSignIn({ error, onError, onBack, onMatrixDemo, email, onEmail, 
   });
 
   const signIn = () => run(() => signInWithPassword(email, password));
+  // Creating the account, and sending its code again, both need the agreement.
   const signUp = () => run(async () => {
+    if (!agreed) throw new Error(mustAgree);
     const sentAt = new Date();
     await signUpWithPassword(email, password);
     setCode(''); setCodeSentAt(sentAt); setStep('confirm');

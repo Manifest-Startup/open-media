@@ -63,7 +63,7 @@ export const appCapabilities: AppCapability[] = [
   can('people', 'View a profile and a person’s posts across networks', ['GET /v1/profiles/{handle}', 'GET /v1/profiles/{handle}/posts', 'GET /v1/people/{network}/{handle}', 'peopleService.loadPublicPerson', 'peopleService.sourcesFor', 'peopleService.loadTimeline'], ['get_profile', 'get_person_timeline']),
   can('people', 'Find people on Open Media', ['GET /v1/me/people', 'openMediaService.searchOpenMediaProfiles'], ['find_people']),
   can('people', 'Follow, unfollow, follow requests and followers', ['GET /v1/me/follows', 'POST /v1/me/follows', 'DELETE /v1/me/follows/{handle}', 'POST /v1/me/follow-requests/{id}', 'DELETE /v1/me/followers/{id}', 'peopleService.followPerson', 'peopleService.unfollowPerson', 'peopleService.loadMyFollows', 'peopleService.answerFollowRequest', 'peopleService.removeFollower'], ['list_my_follows', 'follow', 'unfollow', 'answer_follow_request', 'remove_follower']),
-  can('people', 'Block or unblock someone', ['POST /v1/me/blocks', 'openMediaService.listBlockedUserIds', 'openMediaService.setUserBlocked'], ['block_person']),
+  can('people', 'Block or unblock someone', ['POST /v1/me/blocks', 'openMediaService.listBlockedUserIds', 'openMediaService.listBlockedPeople', 'openMediaService.setUserBlocked'], ['block_person']),
 
   // Contacts
   can('contacts', 'List, add, edit and delete contacts', ['GET /v1/me/contacts', 'PUT /v1/me/contacts', 'DELETE /v1/me/contacts/{id}', 'peopleService.loadContactCards', 'peopleService.saveContactCards', 'peopleService.deleteContactCard'], ['list_my_contacts', 'save_contacts', 'delete_contact']),

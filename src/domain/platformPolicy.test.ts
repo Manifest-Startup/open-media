@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isHiddenAuthor, nobodyHidden, withoutHidden } from './blocking';
+import { hiddenKey, isHiddenAuthor, nobodyHidden, withoutHidden } from './blocking';
 import { paymentsEnabled, settingsForPlatform } from './platformPolicy';
 import { settingIndex } from './settings';
 
@@ -18,17 +18,30 @@ test('payment, tip and store settings are not searchable on iOS', () => {
   assert.equal(settingsForPlatform(settingIndex, 'web').length, settingIndex.length);
 });
 
-test('blocked accounts and hidden handles are left out at once', () => {
+test('blocked accounts and hidden identities are left out at once', () => {
   const posts = [
-    { id: '1', author: { id: 'a', handle: '@Alice' } },
-    { id: '2', author: { id: 'b', handle: 'bob' } },
-    { id: '3', author: { id: 'fc:9', handle: '@Carol' } },
+    { id: '1', network: 'open-media', author: { id: 'a', handle: '@alice' } },
+    { id: '2', network: 'open-media', author: { id: 'b', handle: 'bob' } },
+    { id: '3', network: 'farcaster', author: { id: 'fc:9', handle: '@Carol' } },
+    { id: '4', network: 'open-media', author: { id: 'c', handle: 'carol' } },
   ];
-  assert.equal(withoutHidden(posts, nobodyHidden), posts);
-  const hidden = { ids: new Set(['b']), handles: new Set(['carol']) };
-  assert.deepEqual(withoutHidden(posts, hidden).map((post) => post.id), ['1']);
-  assert.equal(isHiddenAuthor({ id: 'x', handle: '@CAROL' }, hidden), true);
-  assert.equal(isHiddenAuthor({ id: 'a', handle: 'alice' }, hidden), false);
+  const network = (post: { network: string }) => post.network;
+  assert.equal(withoutHidden(posts, nobodyHidden, network), posts);
+  const hidden = { ids: new Set(['b']), keys: new Set([hiddenKey('farcaster', { id: 'fc:9', handle: '@CAROL' })]) };
+  assert.deepEqual(withoutHidden(posts, hidden, network).map((post) => post.id), ['1', '4']);
+});
+
+test('hiding someone on one network never hides a namesake elsewhere', () => {
+  const hidden = { ids: new Set<string>(), keys: new Set([hiddenKey('farcaster', { id: 'fc:1', handle: 'alice' })]) };
+  assert.equal(isHiddenAuthor('farcaster', { id: 'fc:2', handle: '@Alice' }, hidden), true);
+  assert.equal(isHiddenAuthor('open-media', { id: 'u1', handle: 'alice' }, hidden), false);
+  assert.equal(isHiddenAuthor('lens', { id: 'l1', handle: 'alice' }, hidden), false);
+  // Open Media authors are hidden by account ID, so a renamed handle stays hidden and a new owner of the handle doesn't.
+  const byId = { ids: new Set<string>(), keys: new Set([hiddenKey('open-media', { id: 'u1', handle: 'alice' })]) };
+  assert.equal(isHiddenAuthor('open-media', { id: 'u1', handle: 'alice2' }, byId), true);
+  assert.equal(isHiddenAuthor('open-media', { id: 'u2', handle: 'alice' }, byId), false);
+  // A blocked account ID only applies to Open Media content.
+  assert.equal(isHiddenAuthor('farcaster', { id: 'u1', handle: 'x' }, { ids: new Set(['u1']), keys: new Set() }), false);
 });
 
 test('a new account records which terms it agreed to', async () => {

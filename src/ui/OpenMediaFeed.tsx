@@ -6,7 +6,7 @@ import { Loader } from './Loader';
 import { EventMeta, ListingCard, ListingFields, PaidPostBlock, PaidPostFields, PaidPostInput } from './ListingCards';
 import { PaymentSheet, PaymentTarget } from './PaymentSheet';
 import { blockPerson, useHiddenPeople } from './blockedPeople';
-import { withoutHidden } from '../domain/blocking';
+import { postNetwork, withoutHidden } from '../domain/blocking';
 import { paymentsEnabled } from '../domain/platformPolicy';
 import { PersonLink, targetForPost, usePeople, useSavedName } from './people';
 import { PostActions, RegisterAction } from './PostActions';
@@ -86,7 +86,7 @@ export function FeedView({ lens, lenses, onLensChange, lensContext, posts, loadi
   const events = useUpcomingEvents(Boolean(sources));
   // People the viewer blocked or hid disappear at once (App Store Review Guideline 1.2).
   const hidden = useHiddenPeople();
-  const candidates = useMemo(() => withoutHidden(events.length ? [...posts, ...events.filter((event) => !posts.some((post) => post.id === event.id))] : posts, hidden), [posts, events, hidden]);
+  const candidates = useMemo(() => withoutHidden(events.length ? [...posts, ...events.filter((event) => !posts.some((post) => post.id === event.id))] : posts, hidden, postNetwork), [posts, events, hidden]);
   // A still Feed (ADR 0030): the ranking clock is fixed until the reader asks for a new order (new
   // posts shown, another lens, a refresh), and posts already on screen keep their places while
   // slower networks and older pages arrive below them.

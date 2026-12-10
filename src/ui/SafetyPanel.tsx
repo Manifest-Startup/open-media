@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { reportChoices, ReportReason } from '../domain/listingSafety';
 import { useOpenMediaTheme } from '../themeContext';
-import { blockPerson, hideHandle } from './blockedPeople';
+import { blockPerson, hideAuthor } from './blockedPeople';
 import { Loader } from './Loader';
 import { Text } from './Text';
 
@@ -18,10 +18,12 @@ const subjectName: Record<SafetySubject, string> = { clip: 'this clip', comment:
  * Open Media account is blocked on the server and disappears from every screen at once; an author
  * from another network can't be blocked there, so they are hidden on this device instead.
  */
-export function SafetyPanel({ subject, handle, blockId, onReport, reportNote = 'This came from another network. Report it there, or hide its author here.', onDone, onClose, tone = 'surface' }: {
+export function SafetyPanel({ subject, handle, hideKey, blockId, onReport, reportNote = 'This came from another network. Report it there, or hide its author here.', onDone, onClose, tone = 'surface' }: {
   subject: SafetySubject;
   /** The author's handle, shown in the Block line. */
   handle: string;
+  /** The author's on-device identity (`hiddenKey`), used when they can't be blocked on the server. */
+  hideKey: string;
   /** The author's Open Media account ID; without one, the author can only be hidden on this device. */
   blockId?: string;
   /** Sends a report; omitted where the content can't be reported to Open Media (another network's post). */
@@ -50,7 +52,7 @@ export function SafetyPanel({ subject, handle, blockId, onReport, reportNote = '
   };
   const block = () => run(async () => {
     if (blockId) await blockPerson(blockId, true);
-    else hideHandle(handle, true);
+    else hideAuthor(hideKey, true);
   }, blockId ? `${who} is blocked. You won’t see their posts, clips or comments, and they can’t message you. You can unblock them from their profile.` : `${who} is hidden on this device. You can show them again from their profile.`, onDone);
   const chip = { borderColor: border };
   return <View accessibilityLabel={`Report or block, ${subjectName[subject]}`} style={[styles.panel, { backgroundColor: dark ? 'rgba(20,20,20,0.94)' : colors.surface, borderColor: border }]}>

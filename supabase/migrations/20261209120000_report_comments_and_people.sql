@@ -75,3 +75,19 @@ revoke all on function public.open_media_report_comment(uuid, text, text) from p
 revoke all on function public.open_media_report_person(uuid, text, text) from public, anon;
 grant execute on function public.open_media_report_comment(uuid, text, text) to authenticated;
 grant execute on function public.open_media_report_person(uuid, text, text) to authenticated;
+
+-- The people you blocked, with their handles. A blocked person's profile is hidden from you
+-- (open_media_public_profile returns null), so their profile page uses this to show Unblock.
+-- It lists only your own blocks and returns nothing but the ID and handle.
+create or replace function public.open_media_my_blocked_people()
+returns table (id uuid, handle text)
+language sql stable security definer set search_path = ''
+as $$
+  select profile.id, profile.handle
+  from public.user_blocks as block
+  join public.profiles as profile on profile.id = block.blocked_id
+  where block.blocker_id = auth.uid();
+$$;
+
+revoke all on function public.open_media_my_blocked_people() from public, anon;
+grant execute on function public.open_media_my_blocked_people() to authenticated;
