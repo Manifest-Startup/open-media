@@ -116,7 +116,7 @@ export function useChatBridges() {
 
   const byId = new Map((statuses ?? []).map((status) => [status.id, status]));
   return {
-    loaded: statuses !== null, loadError, flow, flowError, confirmDisconnect, setConfirmDisconnect,
+    loaded: statuses !== null, loadError, retry: refresh, flow, flowError, confirmDisconnect, setConfirmDisconnect,
     /** The bridge's state for a network, when this server runs it. */
     status: (network: string): BridgeNetworkStatus | undefined => { const status = byId.get(network); return status?.available ? status : undefined; },
     consent, begin, submitInput, close, disconnect,

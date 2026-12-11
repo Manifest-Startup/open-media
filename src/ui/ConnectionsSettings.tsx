@@ -19,7 +19,7 @@ import { lazyComponent } from './lazyComponent';
 const QrGrid = lazyComponent(() => import('./QrGrid').then((module) => module.QrGrid), 'none');
 
 type CrossPosting = ReturnType<typeof useCrossPosting>;
-type State = 'connected' | 'ready' | 'soon' | 'unavailable';
+type State = 'connected' | 'ready' | 'soon' | 'unavailable' | 'unchecked';
 
 /**
  * Settings → Connections: every product Open Media connects to, once (ADR 0048). A row is one
@@ -47,6 +47,8 @@ export function ConnectionsSettings({ onOpenEmail }: { onOpenEmail: () => void }
     const chat = product.chat ? bridges.status(product.chat) : undefined;
     if (post?.account || chat?.logins.length) return 'connected';
     if (product.unavailable) return 'unavailable';
+    // Chat status failed to load: don't call a chat app "coming soon" when we simply couldn't check.
+    if (bridges.loadError && product.chat && !post) return 'unchecked';
     if (chat || (post && (post.availability.available || post.availability.setup === 'device'))) return 'ready';
     return 'soon';
   };
@@ -55,6 +57,7 @@ export function ConnectionsSettings({ onOpenEmail }: { onOpenEmail: () => void }
   const ready = grouped('ready');
   const soon = grouped('soon');
   const unavailable = grouped('unavailable');
+  const unchecked = grouped('unchecked');
   const email = <EmailRow key="email" count={mailboxes} onPress={onOpenEmail} />;
   const row = (product: ConnectionProduct) => <ProductRow key={product.id} product={product} crossPosting={crossPosting} bridges={bridges} post={product.post ? posting.get(product.post) : undefined} />;
 
@@ -64,10 +67,11 @@ export function ConnectionsSettings({ onOpenEmail }: { onOpenEmail: () => void }
     <Text style={styles.group}>Ready to connect</Text>
     {mailboxes ? null : email}
     {ready.map(row)}
+    {unchecked.length ? <Line error text={`Couldn’t check ${listNames(unchecked.map((product) => product.name))} chats right now. ${bridges.loadError}`} link="Try again" label="Check chat connections again" onPress={() => { bridges.retry(); }} /> : null}
     {soon.length ? <View style={styles.soon}>
       <Text style={[styles.group, styles.groupInline]}>Coming soon</Text>
       <View style={styles.marks}>{soon.map((product) => <View key={product.id} accessible accessibilityLabel={`${product.name}: coming soon`} style={styles.markItem}><NetworkMark id={product.id} name={product.name} size={36} muted /><Text numberOfLines={2} style={styles.markName}>{product.name}</Text></View>)}</View>
-      <Text style={styles.hint}>Each turns on here by itself once its network approves Open Media{bridges.loaded && !bridges.status('whatsapp') ? ' or its chat bridge is running' : ''}. Nothing to do until then.</Text>
+      <Text style={styles.hint}>Each turns on here by itself once its network approves Open Media{bridges.loaded && !bridges.loadError && !bridges.status('whatsapp') ? ' or its chat bridge is running' : ''}. Nothing to do until then.</Text>
     </View> : null}
     {unavailable.length ? <Text style={styles.footnote}>{listNames(unavailable.map((product) => product.name))} can’t be connected: they offer no way in.</Text> : null}
   </View>;
@@ -121,7 +125,7 @@ function ProductRow({ product, post, crossPosting, bridges }: { product: Connect
     {post?.account ? <Line text={`${included ? 'Every post goes here too.' : 'Only when you pick it for a post.'} ${post.revokeHint ?? ''}`.trim()} link="Disconnect" label={`Disconnect ${name}`} onPress={() => crossPosting.disconnect(post.network)} /> : null}
     {product.chat && chat && (post?.account || canPost) ? chatConnected
       ? (post?.account ? <Line text={`Chats: ${bridgeLoginSummary(chat).toLowerCase()}`} link={bridges.confirmDisconnect === chat.id ? 'Disconnect chats now' : 'Disconnect chats'} label={`Disconnect ${name} chats`} onPress={() => bridges.confirmDisconnect === chat.id ? bridges.disconnect(chat.id, chat.logins[0].id) : bridges.setConfirmDisconnect(chat.id)} /> : null)
-      : flowHere ? null : <Line text="Chats can join Messages too." link="Connect chats" label={`Connect ${name} chats`} onPress={startChats} />
+      : flowHere ? null : <Line text="Chats can join Messages too." link="Connect chats" label={`Connect ${name} chats`} disabled={Boolean(bridges.flow)} onPress={startChats} />
       : null}
     {!post?.account && chatConnected ? <Line text={bridges.confirmDisconnect === chat!.id ? `Open Media removes the linked device and its copy of these chats. Your ${name} account itself is not changed.` : 'Chats arrive in Messages.'} link={bridges.confirmDisconnect === chat!.id ? 'Disconnect now' : 'Disconnect'} label={`Disconnect ${name} chats`} onPress={() => bridges.confirmDisconnect === chat!.id ? bridges.disconnect(chat!.id, chat!.logins[0].id) : bridges.setConfirmDisconnect(chat!.id)} /> : null}
     {post?.textRequest ? <TextRequestCard key={post.textRequest.title} request={post.textRequest} onSubmit={(value) => crossPosting.submitText(post.network, value)} onCancel={() => crossPosting.cancelConnect(post.network)} /> : null}
@@ -146,11 +150,11 @@ function ConnectButton({ label, onPress, disabled }: { label: string; onPress: (
 }
 
 /** A quiet line under a row: what it does now, and one link to change it. */
-function Line({ text, link, label, onPress }: { text: string; link: string; label: string; onPress: () => void }) {
+function Line({ text, link, label, onPress, disabled, error }: { text: string; link: string; label: string; onPress: () => void; disabled?: boolean; error?: boolean }) {
   const styles = useThemedStyles(createStyles);
   return <View style={styles.line}>
-    <Text style={styles.hint}>{text}</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8}><Text style={styles.link}>{link}</Text></Pressable>
+    <Text accessibilityLiveRegion={error ? 'assertive' : undefined} style={error ? styles.error : styles.hint}>{text}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: Boolean(disabled) }} disabled={disabled} onPress={onPress} hitSlop={8}><Text style={[styles.link, disabled && styles.disabled]}>{link}</Text></Pressable>
   </View>;
 }
 
