@@ -1,6 +1,5 @@
-import Ionicons from './Icon';
 import { useThemedStyles } from './useThemedStyles';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { Loader } from './Loader';
@@ -17,7 +16,7 @@ import {
   loadBridgeStatus,
   startBridgeLogin,
 } from '../connectors/bridgesConnector';
-import { chatNetwork, chatNetworks, unreachableChatNetworks } from '../domain/chatNetworks';
+import { chatNetwork } from '../domain/chatNetworks';
 import { ThemeColors } from '../theme';
 import { useOpenMediaTheme } from '../themeContext';
 
@@ -30,13 +29,11 @@ const riskText = {
 };
 
 /**
- * Settings → Chat networks (ADR 0011). WhatsApp and other networks join Messages through Open
- * Media's chat bridges. Connecting is opt-in per network and starts with a plain warning, because
- * these bridges are not official and the bridge server can read bridged chats.
+ * Chat bridges (ADR 0011) for Settings → Connections: what each bridge's state is, and the
+ * sign-in flow for the one being connected. Connecting is opt-in per network and starts with a
+ * plain warning, because these bridges are not official and the bridge server can read bridged chats.
  */
-export function BridgedChatsSettings() {
-  const { colors } = useOpenMediaTheme();
-  const styles = useThemedStyles(createStyles);
+export function useChatBridges() {
   const [statuses, setStatuses] = useState<BridgeNetworkStatus[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -69,6 +66,12 @@ export function BridgedChatsSettings() {
       if (step.type !== 'display_and_wait') return;
       step = await continueBridgeLogin(network, step);
     }
+  };
+
+  const consent = (network: string, name: string) => {
+    setFlowError('');
+    setFlow({ network, name, stage: 'consent', values: {} });
+    loadBridgeFlows(network).then((flows) => setFlow((current) => current?.network === network ? { ...current, flows } : current)).catch((error) => setFlowError(error instanceof Error ? error.message : 'Could not load sign-in options.'));
   };
 
   const begin = async (method: string) => {
@@ -111,58 +114,28 @@ export function BridgedChatsSettings() {
     await refresh();
   };
 
-  const offered = (statuses ?? []).filter((status) => status.available);
-  const offeredIds = new Set(offered.map((status) => status.id));
-  const phone = Platform.OS !== 'web';
+  const byId = new Map((statuses ?? []).map((status) => [status.id, status]));
+  return {
+    loaded: statuses !== null, loadError, flow, flowError, confirmDisconnect, setConfirmDisconnect,
+    /** The bridge's state for a network, when this server runs it. */
+    status: (network: string): BridgeNetworkStatus | undefined => { const status = byId.get(network); return status?.available ? status : undefined; },
+    consent, begin, submitInput, close, disconnect,
+    setValues: (values: Record<string, string>) => setFlow((current) => current && { ...current, values }),
+  };
+}
 
-  return <View>
-    <Text style={styles.intro}>WhatsApp and other chat apps can join Messages through Open Media’s chat bridges, the same way Beeper connects them. These bridges aren’t made or approved by those companies, so connecting is your choice, one network at a time.</Text>
-    <View style={styles.card}>
-      {statuses === null ? <Loader style={styles.spinner} color={colors.text} /> : null}
-      {offered.map((status, index) => {
-        const connected = status.logins.length > 0;
-        return <View key={status.id} style={[styles.row, index > 0 && styles.divider]}>
-          <View style={styles.rowTop}>
-            <View style={styles.copy}>
-              <Text style={styles.name}>{status.name}</Text>
-              <Text style={styles.detail}>{connected ? status.logins.map((login) => `Connected${login.name ? ` as ${login.name}` : ''}${login.state === 'CONNECTED' ? '' : ` · ${stateLabel(login.state)}`}`).join('\n') : 'Not connected'}</Text>
-            </View>
-            {connected
-              ? confirmDisconnect === status.id
-                ? <>
-                  <Button label="Cancel" onPress={() => setConfirmDisconnect(undefined)} />
-                  <Button label="Disconnect" danger onPress={() => disconnect(status.id, status.logins[0].id)} />
-                </>
-                : <Button label="Disconnect" onPress={() => setConfirmDisconnect(status.id)} />
-              : <Button label="Connect" primary disabled={Boolean(flow)} onPress={() => {
-                setFlowError('');
-                setFlow({ network: status.id, name: status.name, stage: 'consent', values: {} });
-                loadBridgeFlows(status.id).then((flows) => setFlow((current) => current?.network === status.id ? { ...current, flows } : current)).catch((error) => setFlowError(error instanceof Error ? error.message : 'Could not load sign-in options.'));
-              }} />}
-          </View>
-          {confirmDisconnect === status.id ? <Text style={styles.hint}>Open Media removes the linked device and its copy of these chats. Your {status.name} account itself is not changed.</Text> : null}
-          {flow?.network === status.id ? <FlowCard flow={flow} phone={phone} error={flowError} onBegin={begin} onClose={close} onSubmit={submitInput} onValues={(values) => setFlow({ ...flow, values })} /> : null}
-        </View>;
-      })}
-      {chatNetworks.filter((network) => !offeredIds.has(network.id)).map((network, index) => (
-        <View key={network.id} style={[styles.row, (offered.length > 0 || index > 0) && styles.divider]}>
-          <View style={styles.rowTop}>
-            <View style={styles.copy}><Text style={[styles.name, styles.muted]}>{network.name}</Text><Text style={styles.detail}>{network.setup ?? 'A bridge exists; it isn’t running on this server yet.'}</Text></View>
-            <Text style={styles.badge}>Planned</Text>
-          </View>
-        </View>
-      ))}
-      {unreachableChatNetworks.map((network) => (
-        <View key={network.name} style={[styles.row, styles.divider]}>
-          <View style={styles.rowTop}>
-            <View style={styles.copy}><Text style={[styles.name, styles.muted]}>{network.name}</Text><Text style={styles.detail}>{network.reason}</Text></View>
-            <Text style={styles.badge}>Not available</Text>
-          </View>
-        </View>
-      ))}
-    </View>
-    {loadError && statuses?.length === 0 ? <Text style={styles.hint}>{loadError.includes('set up') ? 'Chat bridges aren’t set up on this server yet.' : loadError}</Text> : null}
-  </View>;
+export type ChatBridges = ReturnType<typeof useChatBridges>;
+
+/** One line on a bridge's sign-in, e.g. “Connected as Ana · reconnecting”. */
+export function bridgeLoginSummary(status: BridgeNetworkStatus): string {
+  return status.logins.map((login) => `Connected${login.name ? ` as ${login.name}` : ''}${login.state === 'CONNECTED' ? '' : ` · ${stateLabel(login.state)}`}`).join('\n');
+}
+
+/** The steps of connecting one chat network, shown inside its row. */
+export function ChatBridgeFlow({ bridges }: { bridges: ChatBridges }) {
+  const phone = Platform.OS !== 'web';
+  if (!bridges.flow) return null;
+  return <FlowCard flow={bridges.flow} phone={phone} error={bridges.flowError} onBegin={bridges.begin} onClose={bridges.close} onSubmit={bridges.submitInput} onValues={bridges.setValues} />;
 }
 
 function FlowCard({ flow, phone, error, onBegin, onClose, onSubmit, onValues }: {
@@ -304,20 +277,14 @@ function stateLabel(state: string): string {
 }
 
 function createStyles(colors: ThemeColors) { return StyleSheet.create({
-  intro: { paddingTop: 6, paddingBottom: 10, color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surface, overflow: 'hidden' },
-  spinner: { padding: 16 },
   row: { gap: 8, paddingHorizontal: 16, paddingVertical: 14 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   copy: { flex: 1 },
   name: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  muted: { color: colors.textSecondary },
   detail: { marginTop: 2, color: colors.textSecondary, fontSize: 13, lineHeight: 18 },
   hint: { color: colors.textTertiary, fontSize: 12, lineHeight: 16, paddingTop: 6 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 18 },
-  badge: { color: colors.textTertiary, fontSize: 12, fontWeight: '600' },
   flow: { gap: 10, padding: 14, borderRadius: 14, backgroundColor: colors.chrome },
   code: { color: colors.text, fontSize: 28, fontWeight: '700', letterSpacing: 4, textAlign: 'center', paddingVertical: 6 },
   emoji: { fontSize: 64, lineHeight: 76, textAlign: 'center', paddingVertical: 6 },

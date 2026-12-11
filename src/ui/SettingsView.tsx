@@ -12,7 +12,6 @@ import { ContactCleanupSuggestion } from '../domain/contactCleaning';
 import { defaultSmtpPort, MailProviderPreset, SmtpSecurity } from '../domain/mailPresets';
 import { radii, ThemeColors } from '../theme';
 import { useOpenMediaTheme } from '../themeContext';
-import { BridgedChatsSettings } from './BridgedChatsSettings';
 import { Loader } from './Loader';
 import { SettingAnchor, SettingAnchorScope } from './SettingAnchor';
 
@@ -311,12 +310,12 @@ export function SettingsView({ onClose, onMailSynced, focus }: SettingsViewProps
   }
 
   return (
-    // The keyboard pushes the page up so sign-in fields for chat networks stay visible.
+    // The keyboard pushes the page up so mailbox fields stay visible.
     <ScrollView ref={scroller} style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <SettingAnchorScope scroller={scroller} anchor={focus?.anchor} at={focus?.at}>
       <View style={styles.titleRow}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={onClose} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
-        <Text style={styles.title}>Email & connections</Text>
+        <Text style={styles.title}>Email</Text>
       </View>
 
       <SettingAnchor id="email">
@@ -369,10 +368,6 @@ export function SettingsView({ onClose, onMailSynced, focus }: SettingsViewProps
         {contactsError ? <Text style={styles.error}>{contactsError}</Text> : null}
       </SettingAnchor> : null}
 
-      <SettingAnchor id="chat-networks">
-      <Text style={styles.sectionTitle}>Chat networks</Text>
-      <BridgedChatsSettings />
-      </SettingAnchor>
       </SettingAnchorScope>
     </ScrollView>
   );

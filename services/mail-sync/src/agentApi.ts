@@ -356,7 +356,7 @@ export function networksDescription(env: AgentEnv) {
     }),
     // ADR 0033: closed networks Open Media posts to (never reads) through their official OAuth APIs.
     postingNetworks: socialNetworks.map((id) => ({ id, name: { x: 'X', threads: 'Threads', linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook Pages' }[id], kind: 'closed social network, posting only', available: socialStatus(env as unknown as SocialOAuthEnv)[id], how: 'Connect it in Settings → Cross-posting (an agent hands you the link with connect_network); the network asks you to approve Open Media. Agents then cross-post there through your Open Media app (cross_post).' })),
-    email: { id: 'email', name: 'Email', kind: 'IMAP or POP3 with SMTP', capabilities: ['read', 'reply', 'send'], how: 'Connect in Settings → Email & connections, with connect_mailbox (IMAP or POP3), open_in_app for Gmail or Outlook sign-in, or POST /v1/mail-accounts with your access token.' },
+    email: { id: 'email', name: 'Email', kind: 'IMAP or POP3 with SMTP', capabilities: ['read', 'reply', 'send'], how: 'Connect in Settings → Connections → Email, with connect_mailbox (IMAP or POP3), open_in_app for Gmail or Outlook sign-in, or POST /v1/mail-accounts with your access token.' },
     chatNetworks: chatNetworks.map((network) => ({
       id: network.id, name: network.name, kind: 'chat bridge (opt-in)', runningOnThisServer: running.has(network.id), accountRisk: network.risk,
       ...(network.setup && !running.has(network.id) ? { setup: network.setup } : {}),
@@ -1572,7 +1572,7 @@ export class Account {
     const chosen = typeof wanted === 'string' && wanted
       ? mailboxes.find((mailbox) => mailbox.id === wanted)
       : mailboxes.find((mailbox) => mailbox.can_send && mailbox.status === 'connected') ?? mailboxes.find((mailbox) => mailbox.can_send);
-    if (!chosen) throw new AgentError(409, 'no_mailbox', mailboxes.length ? 'None of your mailboxes can send yet. Add outgoing mail (SMTP) settings in Open Media → Settings → Email & connections.' : 'Connect a mailbox in Open Media → Settings → Email & connections to send email.');
+    if (!chosen) throw new AgentError(409, 'no_mailbox', mailboxes.length ? 'None of your mailboxes can send yet. Add outgoing mail (SMTP) settings in Open Media → Settings → Connections → Email.' : 'Connect a mailbox in Open Media → Settings → Connections → Email to send email.');
     if (!chosen.can_send) throw new AgentError(409, 'no_mailbox', 'This mailbox has no outgoing mail (SMTP) settings yet.');
     // A follow-up threads under the person's earlier email (its Message-ID) in the reader's mail app.
     const replyTo = input.in_reply_to ?? input.inReplyTo;

@@ -19,7 +19,7 @@ test('a setting result knows the exact place it lives', () => {
   assert.equal(password?.page, 'profile');
   assert.equal(password?.anchor, 'security');
   assert.equal(settingPath(password!), 'Profile › Sign-in and security');
-  assert.equal(searchSettings('whatsapp')[0]?.page, 'connections');
+  assert.equal(searchSettings('whatsapp')[0]?.page, 'settings');
   assert.equal(searchSettings('write my algorithm')[0]?.anchor, 'feed-algorithm');
 });
 

@@ -496,12 +496,12 @@ When you connect another network in Settings → Cross-posting, Open Media can c
 
 ## Connected email (Gmail, Outlook and other mailboxes)
 
-When you add a mailbox in Settings → Email & connections, Open Media copies its recent inbox and sent mail to your account so it appears in Messages, and sends the emails you write from there. You can connect with an app password (IMAP or POP and SMTP) or, for Gmail and Outlook, by signing in with your Google or Microsoft account.
+When you add a mailbox in Settings → Connections → Email, Open Media copies its recent inbox and sent mail to your account so it appears in Messages, and sends the emails you write from there. You can connect with an app password (IMAP or POP and SMTP) or, for Gmail and Outlook, by signing in with your Google or Microsoft account.
 
 - **What Open Media can do**: with Google, read Gmail (gmail.readonly) and send email you write (gmail.send); with Microsoft, read mail (Mail.Read) and send email you write (Mail.Send), plus your address. It can't delete, move, label or change mail at your provider. Read and unread state is kept in Open Media only.
 - **Where it's kept**: mail is stored in your Open Media account, private to you. The sign-in (an OAuth refresh token or app password) is encrypted on Open Media's server and never sent back to any app or shown again.
 - **Who reads it**: only you, and the agents and Open Media AI features you choose to use on your own mail. People at Open Media don't read your mail, except with your permission, for security investigations, or where the law requires it. Mail is never used for advertising, never sold, never used to rank the feed and never used to train AI models.
-- **Disconnecting**: Disconnect in Settings → Email & connections deletes the stored sign-in and every copied email and attachment. For Gmail, Open Media also revokes its access at Google. You can also remove Open Media at [Google](https://myaccount.google.com/permissions) or [Microsoft](https://account.live.com/consent/Manage) (work or school accounts: [My Apps](https://myapps.microsoft.com)).
+- **Disconnecting**: Disconnect in Settings → Connections → Email deletes the stored sign-in and every copied email and attachment. For Gmail, Open Media also revokes its access at Google. You can also remove Open Media at [Google](https://myaccount.google.com/permissions) or [Microsoft](https://account.live.com/consent/Manage) (work or school accounts: [My Apps](https://myapps.microsoft.com)).
 - **Google API Services**: Open Media's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
 ## Your controls
