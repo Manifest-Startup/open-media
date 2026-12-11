@@ -65,7 +65,7 @@ test('cross_post queues one action per connected network for the person’s app 
     assert.deepEqual(result.actions.map((item) => item.network), ['bluesky', 'farcaster']);
     const inserts = calls.filter((call) => call.method === 'POST');
     assert.deepEqual(inserts[0].body.payload, { postId: post, clientId: client, text: 'Hello networks' });
-    assert.equal(inserts[0].body.idempotency_key, `cross_post:${post}:bluesky`, 'a retried call queues it once');
+    assert.equal(inserts[0].body.idempotency_key, `auto:cross_post:${post}:bluesky`, 'a retried call queues it once while it waits');
     assert.equal(calls.find((call) => call.url.pathname === '/rest/v1/posts')!.url.searchParams.get('author_id'), `eq.${user}`, 'only the person’s own posts');
     await assert.rejects(() => account.crossPost(post, ['myspace']), /networks must list/);
   } finally { restore(); }

@@ -83,6 +83,44 @@ Queued payloads are checked twice: by the Worker when queued, and by the app bef
 - The connected handle, profile link and queued actions are personal data. They are in both data exports (the app's and `export_my_data`) and are deleted with the account.
 - The compliance reports for Bluesky, Mastodon, Nostr, X, Threads, LinkedIn, Instagram and Facebook list them.
 
+## Architecture: one capability, one implementation, many front doors
+
+Parity holds only if adding a capability is cheap and the app and agents can't drift apart. Every feature follows the same shape:
+
+| Layer | Owns | Rule |
+|---|---|---|
+| `src/domain` | Pure rules shared by app, Worker and tests: what is valid, where a setting lives, what a payload may hold (`networkRelay.ts`, `settingsIndex.ts`, `agentParity.ts`) | No I/O. Imported by both sides, never duplicated. |
+| `src/connectors` | One adapter per network behind one interface (`PublishingConnector`, interactions) | New network = new adapter; callers never change (open/closed, Liskov). |
+| `src/data` | The app's use cases (`crossPostService`, `interactionService`, `networkRelay`) | The relay runs the **same** use cases as the app's buttons; it never re-implements signing. |
+| `src/ui` | Screens and hooks | No business rules; calls `src/data`. |
+| Worker `agentApi.ts` | The agent's front door: one `Account` method per capability, then a thin tool registration | Tools hold no rules: they validate input with `src/domain` and call the method. REST, MCP and WebMCP share the method. |
+| Database | Authorization (row-level security) and invariants (checks, unique keys) | Never trust the caller: app, agent or another device. |
+
+Principles applied:
+
+- **Single source of truth.** Several things are data, and everything else is generated from them:
+  - capabilities: `agentParity.ts`;
+  - settings and their places: the settings index;
+  - skills and commands: `agentSkills.ts`;
+  - plugin version: `release.json`.
+
+  This covers plugin files, READMEs, hand-off links and parity tests.
+- **Single responsibility and open/closed.** The relay runner claims, validates and records. Each action kind is one entry in a typed handler map (`handlers` in `src/data/networkRelay.ts`). A new kind adds one entry and one domain parser case, and the compiler forces the handler to exist.
+- **Dependency inversion.** The relay and tools depend on the connector interface and on domain validators, not on a network's SDK. SDKs load lazily inside adapters.
+- **DRY across the trust boundary.** The same `parseNetworkAction` / `parseInteractionTarget` runs in the Worker when queued and on the device before signing. `handOffLink` builds every link for both tools and the app's router (`readHandOff`).
+- **Idempotent, at-most-once side effects.**
+  - Agent keys never repeat.
+  - Automatic keys only dedupe while an action waits.
+  - A claim is a compare-and-set on `(status, updated_at)`, and only the holder of the claim records the outcome.
+  - A publishing action that stopped part-way through is failed, not re-sent.
+- **Guards over guidelines.**
+  - `agentParity.test.ts`: no capability without a tool.
+  - The skills drift test.
+  - The release hash test: no plugin change without a new version.
+  - pgTAP: owner-only data.
+
+Manifest follows the same shape (ADR 0004/0027). Tools are generated from its GraphQL schema, so a resolver is the single implementation. Person-only steps return `connectUrl` / `action_required`, and `check.py` area `plugin` is the guard.
+
 ## Consequences
 
 - An agent's network action runs only when Open Media is open on a device that holds that network's key. Tools say so, and `network_actions` shows what is waiting. Actions that are never picked up expire after a week.

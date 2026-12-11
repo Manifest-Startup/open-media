@@ -66,7 +66,7 @@ function load() {
  */
 async function syncWithAccount(networks: CrossPostNetworkState[]) {
   const { reportNetworkConnection, loadPostingDefaults } = await relay();
-  await Promise.all(networks.filter((item) => item.account).map((item) => reportNetworkConnection(item.network, item.account!)));
+  await Promise.all(networks.filter((item) => item.account).map((item) => reportNetworkConnection(item.network, item.account!, !snapshot.preferences.excludedByDefault.includes(item.network))));
   const saved = await loadPostingDefaults();
   const excluded = new Set(snapshot.preferences.excludedByDefault);
   for (const item of networks) {
@@ -103,7 +103,7 @@ export async function connectNetwork(network: DestinationId): Promise<void> {
     }).finally(() => { pendingText.delete(network); updateNetwork(network, { textRequest: undefined }); });
     const account = await (await publishingConnector(network)).connect({ signal: controller.signal, showApproval: (approval) => updateNetwork(network, { approval }), requestText });
     updateNetwork(network, { account, busy: false, approval: undefined });
-    quietly(relay().then(({ reportNetworkConnection }) => reportNetworkConnection(network, account)));
+    quietly(relay().then(({ reportNetworkConnection }) => reportNetworkConnection(network, account, !snapshot.preferences.excludedByDefault.includes(network))));
   } catch (error) {
     updateNetwork(network, { busy: false, approval: undefined, error: controller.signal.aborted ? '' : error instanceof Error ? error.message : 'Connecting didn’t finish. Try again.' });
   } finally {

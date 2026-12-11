@@ -1653,8 +1653,12 @@ export class Account {
     return { network, postsByDefault, note: 'The person’s app applies this the next time it opens.' };
   }
 
-  /** Queues an action for the person's own device to sign and run, once per idempotency key. */
-  private async queueNetworkAction(kind: string, network: string, payload: Record<string, unknown>, key?: unknown) {
+  /**
+   * Queues an action for the person's own device to sign and run. An agent's own key (`agent`) never
+   * repeats; an automatic one (`auto`) only stops a duplicate while the first is still waiting, so a
+   * like after an undo, or a retry after a failure, is queued again.
+   */
+  private async queueNetworkAction(kind: string, network: string, payload: Record<string, unknown>, key: { agent?: unknown; auto?: string } = {}) {
     if (network !== 'all') {
       const [connected] = await this.rest<{ network: string }[]>('GET', `/rest/v1/network_connections?network=eq.${network}&select=network`);
       if (!connected) {
@@ -1664,14 +1668,14 @@ export class Account {
     }
     const parsed = parseNetworkAction({ kind: kind as NetworkActionKind, network, payload });
     if (!parsed.ok) throw new AgentError(400, 'bad_request', parsed.reason);
-    const idempotency = typeof key === 'string' && key.trim() ? key.trim().slice(0, 200) : undefined;
+    const idempotency = typeof key.agent === 'string' && key.agent.trim() ? `agent:${key.agent.trim().slice(0, 200)}` : key.auto ? `auto:${key.auto.slice(0, 200)}` : undefined;
     const row = { kind, network, payload, source_app: this.signedAgent && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(this.signedAgent) ? this.signedAgent : null, idempotency_key: idempotency ?? null };
     try {
       const [created] = await this.rest<NetworkActionView[]>('POST', `/rest/v1/network_actions?select=${networkActionColumns}`, row, 'return=representation');
       return networkActionView(created);
     } catch (error) {
       if (idempotency && error instanceof AgentError && /duplicate|unique|already/i.test(error.message)) {
-        const [existing] = await this.rest<NetworkActionView[]>('GET', `/rest/v1/network_actions?idempotency_key=eq.${encodeURIComponent(idempotency)}&select=${networkActionColumns}`);
+        const [existing] = await this.rest<NetworkActionView[]>('GET', `/rest/v1/network_actions?idempotency_key=eq.${encodeURIComponent(idempotency)}&select=${networkActionColumns}&order=created_at.desc&limit=1`);
         if (existing) return networkActionView(existing);
       }
       throw error;
@@ -1693,7 +1697,7 @@ export class Account {
       targets = [...new Set(wanted)];
     }
     const queued = [];
-    for (const network of targets) queued.push(await this.queueNetworkAction('cross_post', network, { postId: post.id, clientId: post.client_id, text: post.body }, typeof key === 'string' && key ? `${key}:${network}` : `cross_post:${post.id}:${network}`));
+    for (const network of targets) queued.push(await this.queueNetworkAction('cross_post', network, { postId: post.id, clientId: post.client_id, text: post.body }, typeof key === 'string' && key.trim() ? { agent: `${key.trim()}:${network}` } : { auto: `cross_post:${post.id}:${network}` }));
     return { actions: queued, note: relayNote };
   }
 
@@ -1702,24 +1706,24 @@ export class Account {
     if (!parsed) throw new AgentError(400, 'bad_request', 'target must be the post’s target on its network, as get_feed and search return it.');
     const id = typeof postId === 'string' && postId ? postId : JSON.stringify(parsed);
     const payload = { postId: id, target: parsed, interaction, ...(interaction === 'comment' ? { text } : {}) };
-    const fallback = interaction === 'comment' ? undefined : `${interaction}:${parsed.network}:${id}`;
-    return { action: await this.queueNetworkAction('interact', parsed.network, payload, key ?? fallback), note: relayNote };
+    const auto = interaction === 'comment' ? undefined : `${interaction}:${parsed.network}:${id}`;
+    return { action: await this.queueNetworkAction('interact', parsed.network, payload, { agent: key, auto }), note: relayNote };
   }
 
   async undoOnNetwork(postId: unknown, target: unknown, interaction: unknown) {
     const parsed = parseInteractionTarget(target);
     if (!parsed) throw new AgentError(400, 'bad_request', 'target must be the post’s target on its network, as get_feed and search return it.');
     const id = typeof postId === 'string' && postId ? postId : JSON.stringify(parsed);
-    return { action: await this.queueNetworkAction('undo', parsed.network, { postId: id, target: parsed, interaction }), note: relayNote };
+    return { action: await this.queueNetworkAction('undo', parsed.network, { postId: id, target: parsed, interaction }, { auto: `undo:${interaction}:${parsed.network}:${id}` }), note: relayNote };
   }
 
   async disconnectNetwork(network: unknown) {
     if (!isDestination(network)) throw new AgentError(400, 'bad_request', `network must be one of ${crossPostNetworks.join(', ')}.`);
-    return { action: await this.queueNetworkAction('disconnect', network, {}), note: `${relayNote} Disconnecting forgets the key on the device; the network’s own settings can revoke it there too.` };
+    return { action: await this.queueNetworkAction('disconnect', network, {}, { auto: `disconnect:${network}` }), note: `${relayNote} Disconnecting forgets the key on the device; the network’s own settings can revoke it there too.` };
   }
 
   async removeCrossPostCopies(postId: string) {
-    return this.queueNetworkAction('remove_copies', 'all', { postId }, `remove_copies:${postId}`);
+    return this.queueNetworkAction('remove_copies', 'all', { postId }, { auto: `remove_copies:${postId}` });
   }
 
   async networkActions(status: unknown, limit = 50) {

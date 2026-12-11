@@ -31,15 +31,18 @@ create table if not exists public.network_actions (
   error text check (error is null or char_length(error) <= 500),
   -- Which app or agent asked for it ('claude', 'manifest', …), or null for an unnamed agent.
   source_app text check (source_app is null or source_app ~ '^[a-z0-9][a-z0-9_-]{0,39}$'),
-  -- The same request sent twice (a retried tool call) queues one action.
-  idempotency_key text check (idempotency_key is null or char_length(idempotency_key) between 1 and 200),
+  -- The same request sent twice queues one action. 'agent:…' keys are the agent's own and never
+  -- repeat; 'auto:…' keys (a like, a cross-post) only stop a duplicate while one is still waiting,
+  -- so liking again after an undo, or retrying a failed cross-post, queues a new action.
+  idempotency_key text check (idempotency_key is null or (char_length(idempotency_key) between 1 and 210 and idempotency_key ~ '^(agent|auto):')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 create index if not exists network_actions_owner_idx on public.network_actions (owner_id, status, created_at);
 create unique index if not exists network_actions_idempotency_idx
-  on public.network_actions (owner_id, idempotency_key) where idempotency_key is not null;
+  on public.network_actions (owner_id, idempotency_key)
+  where idempotency_key like 'agent:%' or (idempotency_key is not null and status in ('pending', 'running'));
 
 alter table public.network_connections enable row level security;
 alter table public.network_connections force row level security;
