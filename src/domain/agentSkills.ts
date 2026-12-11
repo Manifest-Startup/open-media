@@ -40,7 +40,7 @@ Open Media is one open app for a person's social world: one feed across Open Med
 - Selling: listings, events, paid posts, tips, payouts and ONDC: open-media-selling.
 - Jobs and professional profile: open-media-work. Paying: open-media-payments. Translation: open-media-translate. Checking listings: verify-listings.
 
-Every tool is listed at ${origin}/.well-known/mcp.json. Things that only the app can do (passwords and passkeys, profile pictures and video files, cross-posting and likes signed with the person's own network keys, wallet linking, device settings) are named in the skills; send the person to the app for those.
+Every tool is listed at ${origin}/.well-known/mcp.json. Everything a person can do in the app, an agent can do (ADR 0048). Steps only the person's own hand can finish (passwords, passkeys, pasting an AI key, Gmail or Outlook sign-in, linking a wallet, choosing a picture or video file, device settings) are \`open_in_app\`: it returns a link to that exact place; give it to them, wait until they say it's done, then check. Networks they connected (Farcaster, Lens, Hive, DeSo, Bluesky, Mastodon, Nostr, LinkedIn …) are reached through their own device, where the keys stay: \`connect_network\` hands over a link that starts connecting, and \`cross_post\` and \`interact_on_network\` queue actions their Open Media app signs (\`network_actions\` shows the results).
 
 Many results come with a visual view (posts, inbox, algorithm, events, profiles) that hosts such as Claude and ChatGPT show inline; still give a short spoken summary.
 
@@ -139,9 +139,9 @@ One inbox, organised by person rather than by app. Everything here needs the per
 2. Contacts: \`list_my_contacts\`, then \`save_contacts\` to add or edit (emails, phones, network handles). A saved name is how a person appears everywhere, including email.
 3. Reply: draft the exact text, show it, and send only after the person agrees, with \`send_message\`, \`send_email\` or \`send_bridged_message\` on the channel they last used unless they say otherwise.
 4. Mark read only when the person has actually seen it: \`mark_conversation_read\`, \`mark_email_read\` (message ids from \`list_email\`) or \`mark_bridged_chat_read\` (up to an event id). \`mark_conversation_unread\`, \`mark_email_read\` with \`unread: true\` and \`mark_bridged_chat_read\` with \`read: false\` bring something back as unread.
-   - Reply to one message with \`send_message\` and \`replyTo\` (an id from \`get_conversation_messages\`); \`react_to_message\` adds or removes an emoji reaction. Both are seen by the other person: confirm first.
+   - Reply to one message with \`send_message\` and \`replyTo\` (an id from \`get_conversation_messages\`); \`react_to_message\` adds or removes an emoji reaction. Both are seen by the other person: confirm first. A GIF or sticker: \`search_gifs\`, then its url alone as the text of \`send_message\`.
    - New contact on Open Media? \`find_people\` searches handles and shown names; \`find_contacts_on_open_media\` checks contacts' emails and phone numbers.
-   - Connecting accounts: \`connect_mailbox\` (an app password, never the main one), \`sync_mailbox\`, \`remove_mailbox\`; chat apps through \`list_chat_networks\`, \`chat_network_sign_in_options\`, \`start_chat_network_sign_in\`, \`continue_chat_network_sign_in\`, \`cancel_chat_network_sign_in\` and \`disconnect_chat_network\`. Tell the person first that chat networks do not approve bridges.
+   - Connecting accounts: \`connect_mailbox\` (an app password, never the main one), or Gmail and Outlook sign-in handed over with \`open_in_app\` (\`email\`); \`sync_mailbox\`, \`remove_mailbox\`; email attachments open with \`get_email_attachment\`; chat apps through \`list_chat_networks\`, \`chat_network_sign_in_options\`, \`start_chat_network_sign_in\`, \`continue_chat_network_sign_in\`, \`cancel_chat_network_sign_in\` and \`disconnect_chat_network\`. Tell the person first that chat networks do not approve bridges.
 5. Read receipts are reciprocal: \`set_read_receipts\` false hides theirs and others'. Confirm before changing it. Delivered always shows; email only ever says Sent, because email has no reliable read signal and Open Media never uses tracking pixels.
 6. Open Media AI is the first conversation in their Messages: one chat for every AI model they use, with their AI searches in it. \`get_ai_chat\` reads it and \`ask_ai\` adds a message (the free built-in model answers unless they saved a key or the text names a model, such as "@claude …"). Never paste API keys for the person; they add their own in Settings → Open Media AI.
 
@@ -161,12 +161,13 @@ Posts are public. Everything that publishes needs the person's account (\`${orig
 
 ## Steps
 
-1. Draft the post with the person. Show the final text, then \`publish_post\`. \`cross_posting_status\` says which networks it can also go to; include them only if the person asks.
+1. Draft the post with the person. Show the final text and where it will go, then \`publish_post\`. To post it on other networks too, \`list_connected_networks\` shows which they connected and which are on by default; after \`publish_post\`, \`cross_post\` with its id (the default networks, or the ones they name). Their Open Media app signs each copy with the key on their device, so it goes out the next time Open Media is open there; \`network_actions\` shows each copy's link or why it failed.
 2. React: \`like_post\`, \`reshare_post\` (public: ask first) and \`comment_on_post\` (show the exact text first; pass the same \`clientId\` on a retry so it posts once). \`get_post_comments\` reads a thread.
-3. Likes, reshares and replies on Farcaster, Lens, Hive or DeSo posts go out from the person's own connected account, whose keys stay on their device. The tools say so; tell the person to do it from the Open Media app rather than trying another way.
-4. \`delete_post\` removes their own post after they confirm. \`report_post\` reports someone else's post with the reason they give.
+3. Posts from Farcaster, Lens, Hive, DeSo, Bluesky, Mastodon and Nostr: \`interact_on_network\` likes, reshares or replies (show the exact reply text first) with the post's \`target\` from \`get_feed\` or \`search\`; \`undo_on_network\` takes back a like or reshare where the network allows; \`get_network_replies\` reads the replies. They go out from the person's connected account, signed by their Open Media app.
+   - Not connected yet: \`connect_network\` returns a link (\`appUrl\` on their phone) that opens Settings → Cross-posting and starts connecting; the person approves Open Media in that network. Never ask for a seed phrase. Confirm with \`list_connected_networks\`. \`set_network_posting_default\` and \`disconnect_network\` change the rest.
+4. \`delete_post\` removes their own post after they confirm (their app also deletes its copies where the network allows). \`report_post\`, \`report_comment\` and \`report_person\` report something with the reason they give, only when they ask.
 5. Articles, episodes and alerts from web feeds in their Feed take part too, by their link: \`like_web_item\`, \`reshare_web_item\` (public: ask first), \`comment_on_web_item\` (show the exact text first) and \`get_web_item_comments\`.
-6. Posts made here are text. A video, or posting to Farcaster, Lens, Hive, DeSo and other networks at the same time, is done in the app, where the file and the person's network keys are.
+6. A video is a file on the person's device: \`open_in_app\` hands them the composer's place to attach it.
 
 ## Rules
 
@@ -311,7 +312,7 @@ Open Media never holds money. Cards go through Stripe straight to the seller's S
 ## Never
 
 - Never ask for card numbers, bank details, seed phrases or private keys.
-- Never link a wallet for the person; that needs their own signature in the app.
+- Never link a wallet for the person: it needs their wallet's own signature. \`open_in_app\` with \`payments\` hands them the place to do it.
 `,
     },
     {
@@ -332,7 +333,7 @@ Everything here acts on the person's own account (\`${origin}/account/mcp\`, sig
 ## Profile
 
 1. \`get_me\` reads the profile. A new account answers no_profile: ask for a name and handle and call \`set_up_profile\`.
-2. \`edit_profile\` changes the display name and bio (public: confirm the exact text). The @handle never changes here, and the picture is chosen in the app.
+2. \`edit_profile\` changes the display name and bio (public: confirm the exact text). The @handle never changes here. The picture is a file they choose: \`open_in_app\` with \`edit-profile\` hands them the place.
 3. \`get_profile_fields\` / \`set_profile_fields\`: location, links, email and phone, each with who may see it. \`set_linked_accounts\` lists their accounts on other networks.
 4. Work profile and resume: use the open-media-work skill. \`get_resume\` reads anyone's public resume.
 
@@ -388,7 +389,7 @@ Listings are public posts with structured details. They go live at once and are 
 
 1. Draft the listing with the person: what it is, price and currency, where, and for an event the date and the official page. Apps are listed as a link to their official page, never a file.
 2. \`publish_listing\` (or \`publish_job\` for a job) after they agree. \`update_listing\` changes it later. \`get_listing_checks\` shows the checks it passed or why it needs fixing; if Open Media messaged them about it, tell them to read that message.
-3. Payments go straight to the person: \`get_payment_setup\`, then \`start_payout_setup\` returns a Stripe link for them to open; \`refresh_payout_setup\` checks again when they are done. \`set_tips\` turns tips on or off. Removing a wallet: \`remove_wallet\`; linking one needs their own signature in the app.
+3. Payments go straight to the person: \`get_payment_setup\`, then \`start_payout_setup\` returns a Stripe link for them to open; \`refresh_payout_setup\` checks again when they are done. \`set_tips\` turns tips on or off. Removing a wallet: \`remove_wallet\`; linking one needs their wallet's signature, so hand it over with \`open_in_app\` (\`payments\`).
 4. \`publish_paid_post\` sells one post (price in minor units); \`get_paid_post\` reads it once unlocked.
 5. \`rate_listing\` gives 1 to 5 stars to someone else's listing, only with the number of stars the person chose.
 6. ONDC (India's open network): \`get_ondc_store\` and \`set_ondc_store\` (ADR 0015).
@@ -486,7 +487,7 @@ Use the open-media-inbox skill. Show conversations by person with unread counts 
       argumentHint: '[what you want to say]',
       body: `Help me post on Open Media: $ARGUMENTS
 
-Use the open-media-posting skill. Draft it in my voice, show me the final text and where it will go (\`cross_posting_status\`), and publish with \`publish_post\` only after I say yes.
+Use the open-media-posting skill. Draft it in my voice, show me the final text and where it will go (\`list_connected_networks\`), and publish with \`publish_post\` only after I say yes, then \`cross_post\` to the networks I chose.
 `,
     },
     {
@@ -516,7 +517,7 @@ Use the open-media-account skill. To find someone, use \`find_people\` and show 
       argumentHint: '[e.g. make my account private]',
       body: `Open Media settings: $ARGUMENTS
 
-Use the open-media-account skill. Find the setting with \`find_setting\` first. If an agent can change it (\`set_my_privacy\`, \`set_read_receipts\`, \`choose_ai_model\`, \`set_feed_interests\`, \`set_tips\`), tell me what will change and do it only after I say yes. If it lives only in the app (passwords, passkeys, appearance), tell me where to find it.
+Use the open-media-account skill. Find the setting with \`find_setting\` first. If an agent can change it (\`set_my_privacy\`, \`set_read_receipts\`, \`choose_ai_model\`, \`set_feed_interests\`, \`set_tips\`), tell me what will change and do it only after I say yes. If only I can change it (passwords, passkeys, appearance), give me the link from \`open_in_app\` and check after I say it's done.
 `,
     },
     {
@@ -532,11 +533,11 @@ Send this to my Open Media AI chat with \`ask_ai\` and show me the answer and wh
     {
       name: 'connect',
       skill: 'open-media-inbox',
-      description: 'Connect an email account or a chat app (WhatsApp, Signal, Telegram …) to your Open Media inbox',
+      description: 'Connect an email account, a chat app (WhatsApp, Signal …) or a network to post to (Farcaster, Bluesky, LinkedIn …)',
       argumentHint: '[e.g. my gmail, whatsapp]',
-      body: `Connect $ARGUMENTS to my Open Media inbox.
+      body: `Connect $ARGUMENTS to my Open Media.
 
-Use the open-media-inbox skill. For email, ask for the mailbox settings and an app password (never my main password), then \`connect_mailbox\`. For a chat app, warn me first that the network does not approve bridges, then \`chat_network_sign_in_options\` and \`start_chat_network_sign_in\`, showing me each step (such as a QR code). Show what is connected now with \`list_mailboxes\` and \`list_chat_networks\`.
+Use the open-media-inbox skill. For email, ask for the mailbox settings and an app password (never my main password), then \`connect_mailbox\`. For a chat app, warn me first that the network does not approve bridges, then \`chat_network_sign_in_options\` and \`start_chat_network_sign_in\`, showing me each step (such as a QR code). For Gmail or Outlook sign-in, or a social network (Farcaster, Bluesky, LinkedIn …), hand me the link from \`open_in_app\` (\`email\`) or \`connect_network\`. Show what is connected now with \`list_mailboxes\`, \`list_chat_networks\` and \`list_connected_networks\`.
 `,
     },
     {

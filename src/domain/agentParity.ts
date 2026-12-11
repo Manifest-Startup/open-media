@@ -11,19 +11,14 @@
  * So a new screen or route can't ship without either a tool or a written reason here.
  */
 
-export type NoToolReason =
-  /** The setting or state lives only on the person's device (AsyncStorage, the mic, files). */
-  | 'device'
-  /** It is signed with keys that never leave the person's device (network keys, wallets). */
-  | 'device-keys'
-  /** An agent must never handle it: passwords, passkeys, authenticator codes, API keys. */
-  | 'secret'
-  /** A file picked on the device; agents use the REST upload instead. */
-  | 'upload'
-  /** Apps signed in with Open Media (agents included) may not manage other apps (ADR 0041). */
-  | 'apps-only'
-  /** Plumbing, not a capability a person uses (webhooks, realtime tokens, configuration). */
-  | 'internal';
+/**
+ * The only reason a capability may have no tool (ADR 0048): it is plumbing, not something a person
+ * does. Everything a person can do has a tool. When only their own hand can finish a step (a
+ * password, a passkey, approving a key in a network, picking a file), the tool hands them a link to
+ * that exact place (open_in_app, connect_network); when it needs a key on their device, the tool
+ * queues it for their app to sign (cross_post, interact_on_network).
+ */
+export type NoToolReason = 'internal';
 
 export interface AppCapability {
   area: string;
@@ -42,18 +37,18 @@ export const appCapabilities: AppCapability[] = [
   cannot('device', 'Who holds the microphone', ['microphone.microphoneInUse','microphone.microphoneBusy'], 'internal', 'Keeps message tones quiet while dictation records on the person’s own phone; there is nothing here for an agent to do.'),
   cannot('device', 'Saved copies for a fast launch', ['launchCache.peekLaunchCache', 'launchCache.readLaunchCache', 'launchCache.writeLaunchCache', 'launchCache.clearLaunchCache'], 'internal', 'A cache on the person’s own device so the app opens at once; agents read the same data live through the feed, messages and profile tools.'),
   cannot('sign-in', 'Sign out of this device', ['POST /v1/auth/sign-out'], 'internal', 'Agents sign in with OAuth; disconnecting is done in the host or by signing out in the app, which ends the agent’s grant.'),
-  cannot('sign-in', 'Passwords, passkeys, authenticator app and recovery codes', ['POST /v1/auth/recovery', 'accountSecurity.signInWithPassword', 'accountSecurity.signUpWithPassword', 'accountSecurity.confirmSignUp', 'accountSecurity.sendPasswordResetCode', 'accountSecurity.resetPasswordWithCode', 'accountSecurity.passwordResetWaitingForPasskey', 'accountSecurity.forgetPendingPasswordReset', 'accountSecurity.hasPassword', 'accountSecurity.setPassword', 'accountSecurity.passkeysSupportedHere', 'accountSecurity.listPasskeys', 'accountSecurity.addPasskey', 'accountSecurity.removePasskey', 'accountSecurity.passkeyStepNeeded', 'accountSecurity.authenticatorStepFactor', 'accountSecurity.completeAuthenticatorStep', 'accountSecurity.completePasskeyStep', 'accountSecurity.completeRecoveryCodeStep', 'accountSecurity.signInPasskeysSupportedHere', 'accountSecurity.listSignInPasskeys', 'accountSecurity.addSignInPasskey', 'accountSecurity.renameSignInPasskey', 'accountSecurity.removeSignInPasskey', 'accountSecurity.authenticatorApp', 'accountSecurity.startAuthenticatorApp', 'accountSecurity.confirmAuthenticatorApp', 'accountSecurity.cancelAuthenticatorApp', 'accountSecurity.removeAuthenticatorApp', 'accountSecurity.recoveryCodesLeft', 'accountSecurity.newRecoveryCodes', 'accountSecurity.needsSecondStepFirst'], 'secret', 'Sign-in secrets and WebAuthn ceremonies belong to the person and their device; an agent that could change them could take over the account.'),
-  cannot('sign-in', 'See and disconnect apps signed in with Open Media', ['GET /v1/me/apps', 'DELETE /v1/me/apps/{grantId}', 'accountSecurity.listConnectedApps', 'accountSecurity.disconnectApp'], 'apps-only', 'An app (an agent included) must not list or revoke other apps; the REST route refuses connected callers too.'),
+  can('sign-in', 'Passwords, passkeys, authenticator app and recovery codes (handed to the person)', ['POST /v1/auth/recovery', 'accountSecurity.signInWithPassword', 'accountSecurity.signUpWithPassword', 'accountSecurity.confirmSignUp', 'accountSecurity.sendPasswordResetCode', 'accountSecurity.resetPasswordWithCode', 'accountSecurity.passwordResetWaitingForPasskey', 'accountSecurity.forgetPendingPasswordReset', 'accountSecurity.hasPassword', 'accountSecurity.setPassword', 'accountSecurity.passkeysSupportedHere', 'accountSecurity.listPasskeys', 'accountSecurity.addPasskey', 'accountSecurity.removePasskey', 'accountSecurity.passkeyStepNeeded', 'accountSecurity.authenticatorStepFactor', 'accountSecurity.completeAuthenticatorStep', 'accountSecurity.completePasskeyStep', 'accountSecurity.completeRecoveryCodeStep', 'accountSecurity.signInPasskeysSupportedHere', 'accountSecurity.listSignInPasskeys', 'accountSecurity.addSignInPasskey', 'accountSecurity.renameSignInPasskey', 'accountSecurity.removeSignInPasskey', 'accountSecurity.authenticatorApp', 'accountSecurity.startAuthenticatorApp', 'accountSecurity.confirmAuthenticatorApp', 'accountSecurity.cancelAuthenticatorApp', 'accountSecurity.removeAuthenticatorApp', 'accountSecurity.recoveryCodesLeft', 'accountSecurity.newRecoveryCodes', 'accountSecurity.needsSecondStepFirst'], ['open_in_app']),
+  can('sign-in', 'See and disconnect apps signed in with Open Media (handed to the person; an app may not manage other apps)', ['GET /v1/me/apps', 'DELETE /v1/me/apps/{grantId}', 'accountSecurity.listConnectedApps', 'accountSecurity.disconnectApp'], ['open_in_app']),
 
   // Profile and identity
   can('profile', 'Create a profile (name and @handle)', ['PUT /v1/me/profile'], ['set_up_profile']),
   can('profile', 'See my profile', ['GET /v1/me', 'openMediaService.getCurrentProfile'], ['get_me']),
   can('profile', 'Edit my name and bio', ['openMediaService.saveCurrentProfile', 'openMediaService.saveProfileBasics'], ['edit_profile']),
-  cannot('profile', 'Choose a profile picture or Gravatar', ['avatarUpload.pickAvatar', 'avatarUpload.findGravatar', 'avatarUpload.uploadAvatar', 'avatarFiles.readPickedImage'], 'upload', 'The picture is a file picked on the device and uploaded to storage; there is no URL-only path to keep pictures safe.'),
+  can('profile', 'Choose a profile picture or Gravatar (handed to the person)', ['avatarUpload.pickAvatar', 'avatarUpload.findGravatar', 'avatarUpload.uploadAvatar', 'avatarFiles.readPickedImage'], ['open_in_app']),
   can('profile', 'Profile fields (location, links, contact) and who sees them', ['GET /v1/me/profile-fields', 'PUT /v1/me/profile-fields', 'openMediaService.loadMyProfileFields', 'openMediaService.saveMyProfileFields'], ['get_profile_fields', 'set_profile_fields']),
   can('profile', 'Accounts elsewhere on my profile', ['PUT /v1/me/linked-accounts', 'peopleService.saveLinkedAccounts'], ['set_linked_accounts']),
   can('profile', 'Professional profile, and importing it from a resume, LinkedIn or a website', ['GET /v1/me/professional', 'PUT /v1/me/professional', 'POST /v1/me/professional/import', 'POST /v1/me/professional/portfolio', 'openMediaService.saveProfessionalProfile', 'openMediaService.loadProfessionalProfile', 'profileImportService.importFromLinkedInFiles', 'profileImportService.importFromWebsite'], ['get_professional_profile', 'set_professional_profile', 'import_resume', 'import_portfolio']),
-  cannot('profile', 'Read import files from the device', ['profileImportFiles.readFileBase64', 'profileImportFiles.readFileText', 'profileImportFiles.csvFilesInZip'], 'device', 'File reading on the device; import_resume takes the file’s contents.'),
+  cannot('profile', 'Read import files from the device', ['profileImportFiles.readFileBase64', 'profileImportFiles.readFileText', 'profileImportFiles.csvFilesInZip'], 'internal', 'Reads a file the person picked on their device; import_resume and import_portfolio take its contents directly.'),
   can('profile', 'Someone’s public resume', ['GET /v1/profiles/{handle}/resume', 'GET /v1/profiles/{handle}/resume.json', 'GET /v1/profiles/{handle}/resume.yaml', 'peopleService.resumeUrl'], ['get_resume']),
   can('identity', 'Name others see, private account, identity verification', ['GET /v1/me/identity', 'PUT /v1/me/identity', 'POST /v1/me/verification', 'peopleService.loadMyIdentity', 'peopleService.saveMyIdentity', 'peopleService.startIdentityVerification'], ['get_my_identity', 'set_my_privacy', 'start_identity_verification']),
   can('account', 'Export my data', ['GET /v1/me/export', 'openMediaService.exportCurrentAccountData'], ['export_my_data']),
@@ -68,7 +63,7 @@ export const appCapabilities: AppCapability[] = [
   // Contacts
   can('contacts', 'List, add, edit and delete contacts', ['GET /v1/me/contacts', 'PUT /v1/me/contacts', 'DELETE /v1/me/contacts/{id}', 'peopleService.loadContactCards', 'peopleService.saveContactCards', 'peopleService.deleteContactCard'], ['list_my_contacts', 'save_contacts', 'delete_contact']),
   can('contacts', 'Find which contacts are on Open Media', ['POST /v1/me/contacts/discover', 'peopleService.discoverAccounts'], ['find_contacts_on_open_media']),
-  cannot('contacts', 'Import or export a contacts file', ['contactImportFiles.pickContactsFiles', 'contactExportFiles.saveContactsFile'], 'device', 'Picking and saving files happens on the device; agents read and write the same cards with list_my_contacts and save_contacts.'),
+  can('contacts', 'Import or export a contacts file (agents read and write the cards themselves)', ['contactImportFiles.pickContactsFiles', 'contactExportFiles.saveContactsFile'], ['list_my_contacts', 'save_contacts']),
 
   // Feed and algorithm
   can('feed', 'Read the public Feed', ['GET /v1/feed', 'GET /v1/posts', 'postService.loadPublicPosts'], ['get_feed']),
@@ -82,15 +77,16 @@ export const appCapabilities: AppCapability[] = [
 
   // Posting and interactions
   can('posting', 'Publish a post', ['POST /v1/me/posts', 'postService.publishPost'], ['publish_post']),
-  cannot('posting', 'Attach a video to a post', ['POST /v1/me/media/videos', 'videoUpload.prepareVideo', 'videoUpload.discardPreparedVideo', 'videoUpload.uploadPostVideo', 'videoUpload.deletePostVideoFiles', 'videoFiles.readPickedVideo', 'videoFiles.probeVideo', 'videoFiles.previewUri', 'videoFiles.releasePreview', 'videoFiles.uploadBytes'], 'upload', 'A video is a file of up to hundreds of MB picked and cleaned of metadata on the device; MCP tool calls carry JSON. Scripts use POST /v1/me/media/videos.'),
+  can('posting', 'Attach a video to a post (handed to the person)', ['POST /v1/me/media/videos', 'videoUpload.prepareVideo', 'videoUpload.discardPreparedVideo', 'videoUpload.uploadPostVideo', 'videoUpload.deletePostVideoFiles', 'videoFiles.readPickedVideo', 'videoFiles.probeVideo', 'videoFiles.previewUri', 'videoFiles.releasePreview', 'videoFiles.uploadBytes'], ['open_in_app']),
   can('posting', 'Delete my post', ['DELETE /v1/me/posts/{id}', 'postService.deletePost'], ['delete_post']),
-  cannot('posting', 'Report a comment or a person', ['postService.reportComment', 'openMediaService.reportPerson'], 'internal', 'Filed by the person who saw the comment or profile in the app, from its own menu; agents report posts with report_post and block people with block_person.'),
+  can('posting', 'Report a comment or a person', ['postService.reportComment', 'openMediaService.reportPerson'], ['report_comment', 'report_person']),
   can('posting', 'Report a post', ['POST /v1/posts/{id}/report', 'postService.reportPost'], ['report_post']),
   can('posting', 'Like, reshare and comment on Open Media posts', ['PUT /v1/me/posts/{id}/like', 'POST /v1/me/posts/{id}/like', 'DELETE /v1/me/posts/{id}/like', 'PUT /v1/me/posts/{id}/reshare', 'DELETE /v1/me/posts/{id}/reshare', 'GET /v1/me/posts/{id}/comments', 'POST /v1/me/posts/{id}/comments', 'GET /v1/posts/{id}/comments', 'interactionService.setPostLike', 'interactionService.setPostReshare', 'interactionService.addPostComment', 'interactionService.loadPostComments'], ['like_post', 'reshare_post', 'comment_on_post', 'get_post_comments']),
   can('posting', 'Like, reshare and comment on web-feed items', ['interactionService.setWebItemLike', 'interactionService.setWebItemReshare', 'interactionService.addWebItemComment', 'interactionService.loadWebItemComments', 'interactionService.loadWebItemEngagement'], ['like_web_item', 'reshare_web_item', 'comment_on_web_item', 'get_web_item_comments']),
-  cannot('posting', 'Like, recast and reply on Farcaster, Lens, Hive and DeSo', ['interactionService.networkInteractionsDone', 'interactionService.interactOnNetwork', 'interactionService.canUndoOnNetwork', 'interactionService.undoOnNetwork', 'interactionService.loadNetworkReplies'], 'device-keys', 'Signed with the person’s network keys, which stay on their device (ADR 0007, 0039).'),
+  can('posting', 'Like, recast and reply on other networks (signed by the person’s app)', ['interactionService.networkInteractionsDone', 'interactionService.interactOnNetwork', 'interactionService.canUndoOnNetwork', 'interactionService.undoOnNetwork', 'interactionService.loadNetworkReplies'], ['interact_on_network', 'undo_on_network', 'network_actions', 'get_network_replies']),
   can('posting', 'Cross-posting status', ['GET /v1/cross-posting/status'], ['cross_posting_status']),
-  cannot('posting', 'Cross-post to other networks and remember defaults', ['crossPostService.publishingConnector', 'crossPostService.loadCrossPostPreferences', 'crossPostService.saveCrossPostPreferences', 'crossPostService.crossPost', 'crossPostService.rememberPublishedPost', 'crossPostService.removeCrossPostCopies', 'videoUpload.crossPostVideo', 'videoUpload.draftCrossPostVideo'], 'device-keys', 'Cross-posts are signed on the device with keys the person approved in each network; Open Media never holds them.'),
+  cannot('posting', 'Run agents’ network actions on this device', ['networkRelay.reportNetworkConnection', 'networkRelay.forgetNetworkConnection', 'networkRelay.reportPostsByDefault', 'networkRelay.loadPostingDefaults', 'networkRelay.runNetworkActions'], 'internal', 'The app’s side of the relay (ADR 0048): it reports connections and signs what agents queued with cross_post and interact_on_network.'),
+  can('posting', 'Connect networks, cross-post and remember defaults (signed by the person’s app)', ['crossPostService.publishingConnector', 'crossPostService.loadCrossPostPreferences', 'crossPostService.saveCrossPostPreferences', 'crossPostService.crossPost', 'crossPostService.rememberPublishedPost', 'crossPostService.removeCrossPostCopies', 'videoUpload.crossPostVideo', 'videoUpload.draftCrossPostVideo'], ['list_connected_networks', 'connect_network', 'disconnect_network', 'set_network_posting_default', 'cross_post', 'network_actions', 'cancel_network_action']),
 
   // Listings, jobs, verification
   can('listings', 'Publish and edit listings and jobs', ['POST /v1/me/listings', 'PATCH /v1/me/listings/{postId}', 'postService.publishListing', 'postService.updateListing'], ['publish_listing', 'publish_job', 'update_listing']),
@@ -109,19 +105,19 @@ export const appCapabilities: AppCapability[] = [
   can('messages', 'Read receipts', ['PUT /v1/me/settings/read-receipts', 'openMediaService.loadShareReadReceipts', 'openMediaService.setShareReadReceipts'], ['set_read_receipts']),
   can('messages', 'Report a conversation', ['POST /v1/me/conversations/{id}/report', 'openMediaService.reportConversation'], ['report_conversation']),
   cannot('messages', 'Live message updates', ['POST /v1/me/realtime-token', 'openMediaService.subscribeToOpenMediaMessages', 'openMediaService.unsubscribeFromOpenMediaMessages'], 'internal', 'A realtime socket for the app; agents read with list_conversations and get_conversation_messages.'),
-  cannot('messages', 'GIFs, stickers and recent emoji', ['messageMediaService.searchGifs', 'messageMediaService.loadMediaPreferences', 'messageMediaService.saveMediaPreferences', 'messageMediaService.withRecentEmoji'], 'device', 'Recent emoji live on the device, and a GIF is a picker choice the app encodes into the message; agents send text and emoji.'),
+  can('messages', 'GIFs and stickers in messages', ['messageMediaService.searchGifs', 'messageMediaService.loadMediaPreferences', 'messageMediaService.saveMediaPreferences', 'messageMediaService.withRecentEmoji'], ['search_gifs', 'send_message']),
 
   // AI
   can('ai', 'Open Media AI chat: read, ask, clear', ['GET /v1/me/ai/messages', 'POST /v1/me/ai/messages', 'DELETE /v1/me/ai/messages', 'aiChatConnector.loadAiMessages', 'aiChatConnector.sendAiMessage'], ['get_ai_chat', 'ask_ai', 'clear_ai_chat']),
   can('ai', 'Which model answers, and removing a saved key', ['GET /v1/me/ai/keys', 'PUT /v1/me/ai/model', 'DELETE /v1/me/ai/keys/{provider}', 'aiChatConnector.loadAiKeys', 'aiChatConnector.removeAiKey', 'aiChatConnector.chooseAiModel'], ['get_ai_settings', 'choose_ai_model', 'remove_ai_key']),
-  cannot('ai', 'Save an AI provider’s API key', ['PUT /v1/me/ai/keys/{provider}', 'aiChatConnector.saveAiKey'], 'secret', 'Keys are pasted by the person in Settings → Open Media AI; an agent never handles them (ADR 0028).'),
+  can('ai', 'Save an AI provider’s API key (handed to the person)', ['PUT /v1/me/ai/keys/{provider}', 'aiChatConnector.saveAiKey'], ['open_in_app']),
   cannot('ai', 'AI chat plumbing', ['aiChatConnector.aiChatHeaders', 'aiChatConnector.onAiChatChanged', 'aiChatConnector.notifyAiChatChanged'], 'internal', 'Request headers and change notifications inside the app.'),
 
   // Email
   can('email', 'Connect, list, sync, send from and remove mailboxes; read mail', ['GET /v1/mail-accounts', 'POST /v1/mail-accounts', 'DELETE /v1/mail-accounts/{id}', 'POST /v1/mail-accounts/{id}/sync', 'POST /v1/mail-accounts/{id}/send', 'GET /v1/me/email', 'POST /v1/me/email', 'GET /v1/me/mailboxes', 'POST /v1/me/mailboxes/{id}/sync', 'mailApiConnector.connectMailAccount', 'mailApiConnector.listMailAccounts', 'mailApiConnector.disconnectMailAccount', 'mailApiConnector.syncMailAccount', 'mailApiConnector.followMailAccount', 'mailApiConnector.sendMail', 'mailApiConnector.listStoredMail'], ['list_mailboxes', 'connect_mailbox', 'remove_mailbox', 'sync_mailbox', 'send_email', 'list_email']),
   can('email', 'Mark email read or unread', ['mailApiConnector.markMailSeen', 'mailApiConnector.markMailUnseen'], ['mark_email_read']),
-  cannot('email', 'Connect Gmail or Outlook by signing in with Google or Microsoft', ['mailApiConnector.mailOAuthAvailability', 'mailApiConnector.startMailOAuth', 'mailApiConnector.finishMailOAuth'], 'secret', 'The person signs in to their own Google or Microsoft account in a browser window and approves Open Media there (ADR 0047); agents then read and send with list_email and send_email.'),
-  cannot('email', 'Open an attachment', ['mailApiConnector.attachmentURL'], 'upload', 'Attachments are files served by short-lived signed links for the app to open; list_email reports how many each message has.'),
+  can('email', 'Connect Gmail or Outlook by signing in with Google or Microsoft (handed to the person)', ['mailApiConnector.mailOAuthAvailability', 'mailApiConnector.startMailOAuth', 'mailApiConnector.finishMailOAuth'], ['open_in_app']),
+  can('email', 'Open an email attachment', ['mailApiConnector.attachmentURL'], ['get_email_attachment']),
   cannot('email', 'Mail API plumbing', ['mailApiConnector.request', 'mailApiConnector.apiConfigured', 'mailApiConnector.getAPIURL'], 'internal', 'HTTP helpers the app uses to reach the mail server.'),
 
   // Chat networks
@@ -137,7 +133,7 @@ export const appCapabilities: AppCapability[] = [
   can('payments', 'Pay for a listing, tip, or unlock a paid post', ['GET /v1/me/listings/{postId}/payment-options', 'GET /v1/me/posts/{id}/payment-options', 'GET /v1/me/payments', 'POST /v1/me/payments', 'GET /v1/me/payments/{id}', 'POST /v1/me/payments/{id}/transaction', 'POST /v1/me/payments/{id}/check', 'paymentsService.loadPaymentOptions', 'paymentsService.loadPostPaymentOptions', 'paymentsService.loadMyPayments', 'paymentsService.payFor', 'paymentsService.submitTransaction', 'paymentsService.checkPayment'], ['get_payment_options', 'list_my_payments', 'start_payment', 'get_payment', 'submit_payment_transaction', 'check_payment']),
   can('payments', 'Paid posts', ['POST /v1/me/paid-posts', 'GET /v1/me/posts/{id}/paid', 'postService.publishPaidPost', 'paymentsService.loadPaidContent'], ['publish_paid_post', 'get_paid_post']),
   can('payments', 'Remove a wallet', ['DELETE /v1/me/wallets/{id}', 'paymentsService.removeWallet'], ['remove_wallet']),
-  cannot('payments', 'Link a USDC wallet', ['POST /v1/me/wallets', 'paymentsService.linkWallet'], 'device-keys', 'Linking needs a signature from the person’s own wallet on their device.'),
+  can('payments', 'Link a USDC wallet (handed to the person; the wallet signs)', ['POST /v1/me/wallets', 'paymentsService.linkWallet'], ['open_in_app']),
   cannot('payments', 'Payment webhooks', ['POST /v1/verification/stripe/webhook', 'POST /v1/payments/stripe/webhook'], 'internal', 'Called by Stripe, not by a person.'),
   can('selling', 'ONDC store settings', ['GET /v1/me/ondc', 'PUT /v1/me/ondc', 'ondcService.loadOndcStore', 'ondcService.saveOndcStore'], ['get_ondc_store', 'set_ondc_store']),
 
@@ -146,8 +142,8 @@ export const appCapabilities: AppCapability[] = [
   can('settings', 'Find a setting', ['GET /v1/settings'], ['find_setting']),
   can('about', 'About Open Media', ['GET /v1/about'], ['about_open_media']),
   can('translation', 'Translate public and private text', ['GET /v1/translate', 'POST /v1/translate', 'translationService.translateText'], ['translate_text', 'translate_private_text']),
-  cannot('translation', 'Automatic translation preferences', ['translationService.translationPreferences', 'translationService.subscribeTranslationPreferences', 'translationService.setTranslationPreferences'], 'device', 'Stored on the device; agents translate on request with translate_text.'),
-  cannot('dictation', 'Dictate into any text field', ['dictationService.dictationSupported', 'dictationService.startDictation'], 'device', 'Needs the device’s microphone; agents already work in text.'),
+  can('translation', 'Automatic translation preferences (handed to the person)', ['translationService.translationPreferences', 'translationService.subscribeTranslationPreferences', 'translationService.setTranslationPreferences'], ['open_in_app']),
+  cannot('dictation', 'Dictate into any text field', ['dictationService.dictationSupported', 'dictationService.startDictation'], 'internal', 'An input method on the person’s device; agents write the text itself.'),
 ];
 
 /** The `file` in `file.function` for a source path: src/data/videoFiles.web.ts → videoFiles. */

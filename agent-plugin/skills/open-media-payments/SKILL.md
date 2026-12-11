@@ -23,4 +23,4 @@ Open Media never holds money. Cards go through Stripe straight to the seller's S
 ## Never
 
 - Never ask for card numbers, bank details, seed phrases or private keys.
-- Never link a wallet for the person; that needs their own signature in the app.
+- Never link a wallet for the person: it needs their wallet's own signature. `open_in_app` with `payments` hands them the place to do it.

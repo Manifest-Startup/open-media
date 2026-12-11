@@ -26,7 +26,7 @@ Open Media is one open app for a person's social world: one feed across Open Med
 - Selling: listings, events, paid posts, tips, payouts and ONDC: open-media-selling.
 - Jobs and professional profile: open-media-work. Paying: open-media-payments. Translation: open-media-translate. Checking listings: verify-listings.
 
-Every tool is listed at https://api.openmedia.site/.well-known/mcp.json. Things that only the app can do (passwords and passkeys, profile pictures and video files, cross-posting and likes signed with the person's own network keys, wallet linking, device settings) are named in the skills; send the person to the app for those.
+Every tool is listed at https://api.openmedia.site/.well-known/mcp.json. Everything a person can do in the app, an agent can do (ADR 0048). Steps only the person's own hand can finish (passwords, passkeys, pasting an AI key, Gmail or Outlook sign-in, linking a wallet, choosing a picture or video file, device settings) are `open_in_app`: it returns a link to that exact place; give it to them, wait until they say it's done, then check. Networks they connected (Farcaster, Lens, Hive, DeSo, Bluesky, Mastodon, Nostr, LinkedIn …) are reached through their own device, where the keys stay: `connect_network` hands over a link that starts connecting, and `cross_post` and `interact_on_network` queue actions their Open Media app signs (`network_actions` shows the results).
 
 Many results come with a visual view (posts, inbox, algorithm, events, profiles) that hosts such as Claude and ChatGPT show inline; still give a short spoken summary.
 

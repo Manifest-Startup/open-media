@@ -55,8 +55,8 @@ Scripts and CI can use a token instead: `https://api.openmedia.site/me/mcp` with
 
 <!-- generated:plugin-contents (npm run agent-plugin:sync) -->
 - **3 MCP servers:**
-  - `open-media` (public: 24 tools)
-  - `open-media-account` (your account: 122 more, 146 in all)
+  - `open-media` (public: 25 tools)
+  - `open-media-account` (your account: 136 more, 161 in all)
   - `open-media-docs`
 - **11 skills** that teach an agent to use Open Media well, safely:
   - `open-media`
@@ -103,7 +103,7 @@ One plugin folder serves every catalog (ADR 0027):
 
 Smithery, the Cline MCP Marketplace, the Claude connectors directory and ChatGPT apps take a URL or a form, not a file in this repository; the steps are in ADR 0043.
 
-Name, version and servers are kept equal across all of them by a test, and no file holds a token.
+Name, version and servers are kept equal across all of them by a test, and no file holds a token. Installed copies are cached by version, so any change in `agent-plugin/` needs a new one: `npm run agent-plugin:bump -- X.Y.Z` sets it everywhere and records it with a hash of the files in `release.json`, and the test fails until you do.
 
 - **Source:** [github.com/Manifest-Startup/open-media](https://github.com/Manifest-Startup/open-media)
 - **Links:** [Privacy](https://api.openmedia.site/privacy) · [Terms](https://api.openmedia.site/terms) · [Support](https://api.openmedia.site/contact)

@@ -16,14 +16,14 @@ Each report follows [TEMPLATE.md](TEMPLATE.md). The core of each report is a **r
 
 | Connection | Kind | Report | Status | Last reviewed |
 |---|---|---|---|---|
-| LinkedIn | Posting (official OAuth API) | [linkedin.md](linkedin.md) | Live since 2026-11-25 | 2026-11-25 |
-| X | Posting (official OAuth API) | [x.md](x.md) | Built, off (no app) | 2026-12-08 |
-| Threads | Posting (official OAuth API) | [threads.md](threads.md) | Built, off (no app) | 2026-12-08 |
-| Instagram | Posting (official OAuth API) | [instagram.md](instagram.md) | Built, off (no app) | 2026-12-08 |
-| Facebook Pages | Posting (official OAuth API) | [facebook.md](facebook.md) | Built, off (no app) | 2026-12-08 |
-| Bluesky | Open network (AT Protocol): read and post | [bluesky.md](bluesky.md) | Built | 2026-12-08 |
-| Mastodon | Open network (ActivityPub): read and post | [mastodon.md](mastodon.md) | Built | 2026-12-08 |
-| Nostr | Open network: read and post | [nostr.md](nostr.md) | Built | 2026-12-08 |
+| LinkedIn | Posting (official OAuth API) | [linkedin.md](linkedin.md) | Live since 2026-11-25 | 2026-12-10 |
+| X | Posting (official OAuth API) | [x.md](x.md) | Built, off (no app) | 2026-12-10 |
+| Threads | Posting (official OAuth API) | [threads.md](threads.md) | Built, off (no app) | 2026-12-10 |
+| Instagram | Posting (official OAuth API) | [instagram.md](instagram.md) | Built, off (no app) | 2026-12-10 |
+| Facebook Pages | Posting (official OAuth API) | [facebook.md](facebook.md) | Built, off (no app) | 2026-12-10 |
+| Bluesky | Open network (AT Protocol): read and post | [bluesky.md](bluesky.md) | Built | 2026-12-10 |
+| Mastodon | Open network (ActivityPub): read and post | [mastodon.md](mastodon.md) | Built | 2026-12-10 |
+| Nostr | Open network: read and post | [nostr.md](nostr.md) | Built | 2026-12-10 |
 | Farcaster, Lens, Hive, DeSo | Open networks: read and post | Not yet written | Live | |
 | Gmail | Mail sync and send (Gmail API, official OAuth) | [gmail.md](gmail.md) | Built, off (no app) | 2026-12-08 |
 | Outlook | Mail sync and send (Microsoft Graph, official OAuth) | [outlook.md](outlook.md) | Built, off (no app) | 2026-12-08 |

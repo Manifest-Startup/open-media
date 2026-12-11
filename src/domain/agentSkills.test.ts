@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import { parse as parseYaml } from 'yaml';
 
+import { pluginHash, pluginVersion, readRelease } from '../../scripts/agentPluginRelease';
 import { agentCommands, agentSkills, commandMarkdown, skillMarkdown } from './agentSkills';
 
 test('the plugin ships exactly the skills the Worker serves', () => {
@@ -107,4 +108,10 @@ test('the plugin ships exactly the slash commands in agentSkills.ts, and every s
   const skills = new Set(agentSkills().map((skill) => skill.name));
   for (const command of commands) assert.ok(skills.has(command.skill), `${command.name} names a real skill (${command.skill})`);
   for (const skill of skills) assert.ok(commands.some((command) => command.skill === skill), `skill ${skill} has a slash command`);
+});
+
+test('every change to the plugin comes with a new version, or installed copies never get it', () => {
+  const release = readRelease();
+  assert.equal(release.version, pluginVersion(), 'agent-plugin/release.json is behind: set versions with npm run agent-plugin:bump -- X.Y.Z');
+  assert.equal(release.contentHash, pluginHash(), `agent-plugin/ changed since ${release.version}; run npm run agent-plugin:bump -- X.Y.Z`);
 });

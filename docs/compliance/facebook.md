@@ -7,7 +7,7 @@
 | **Developer app** | Not created yet. Planned: a Meta app (Business type) with Facebook Login and the Pages API in the Meta App Dashboard, owned by Open Media's Meta Business account; redirect `https://api.openmedia.site/v1/social/facebook/callback`; data deletion `https://api.openmedia.site/v1/social/facebook/data-deletion`, deauthorize `https://api.openmedia.site/v1/social/facebook/deauthorize` (owner pastes these into the app's settings) |
 | **Secrets** | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`: to be Cloudflare Worker secrets on `convo-mail-sync`, with the source of truth in Infisical (OpenMedia → Production → `/worker`). Not set today. |
 | **Status** | Built, off (no app). `/v1/social/status` → `"facebook": false`; the app shows "Coming soon". |
-| **Last reviewed** | 2026-12-08 by Claude Code for the owner |
+| **Last reviewed** | 2026-12-10 by Claude Code for the owner |
 | **Next review** | Before Facebook is turned on, then 2027-06-08, or sooner if Meta changes its terms, the Graph API version or permissions |
 | **Related ADRs** | [0033](../adrs/0033-every-social-network-bluesky-mastodon-nostr-and-official-oauth.md) |
 
@@ -19,6 +19,8 @@ Posting is the person's own tap on Post and the server keeps nothing, which meet
 
 | Data | Why | Where it lives | How long | How it is deleted |
 |---|---|---|---|---|
+| The connected Facebook account's handle and profile link, and whether new posts go there by default | So the person's own agents can see which networks they connected (ADR 0048). Never a key, token or password. | `network_connections` on Open Media's server, readable only by the person (row-level security) | Until they disconnect Facebook or delete their account | Deleted on disconnect; deleted with the account |
+| Actions the person's agents queued for Facebook (a post's text to cross-post, or the Facebook post to like, reshare or reply to, and the result) | So the person's Open Media app can sign them with the key on their device (ADR 0048); the server cannot sign anything | `network_actions` on Open Media's server, readable only by the person | Kept with the account so the person and their agents can see what was done; pending ones expire unrun after 7 days | Deleted with the account; included in the data export |
 | Page access token for one Page | To publish to that Page what the person chooses | The person's device only: Keychain/Keystore on phones; on web, encrypted (AES-GCM, non-extractable key in IndexedDB). Passes through the Open Media server for each post, and is never stored or logged there. | A Page token made from a long-lived user token doesn't expire. It lasts until the person disconnects, signs out or deletes their account, or removes Open Media on Facebook. | Disconnect, sign-out and account deletion remove it from the device; it stays valid at Facebook until the person removes Open Media there (G-03) |
 | Page ID and Page name | Where posts go, and which Page is connected | Same as the token | Same as the token | Same as the token |
 | Long-lived user token and the list of the person's Pages | Read once on the server to find a Page token | Server memory during the connect request only; never stored or returned | The length of one request | Discarded at the end of the request |
@@ -91,3 +93,4 @@ Sources are listed with IDs (S1…) under Sources. All were read on 2026-12-08.
 | 2026-12-08 | Report created while Facebook is built but off. Found G-01 to G-07. |
 | 2026-12-08 | Data deletion and deauthorize callbacks added (G-01 fixed; owner pastes the URLs). Disconnect calls `DELETE /me/permissions` (G-03 fixed). Evidence lines updated for the changed `socialOAuth.ts`, `mailHandler.ts` and `oauthNetwork.ts`. |
 | 2026-12-08 | People who manage several Pages choose one; only that Page's token reaches the device (G-02 fixed). `socialOAuth.ts` line references updated. |
+| 2026-12-10 | Agents can reach Facebook through the person's device (ADR 0048): the server now keeps the connected handle and profile link and the actions agents queue, never a key; the person's app signs each action. Rows added to *What Open Media accesses and keeps*. |

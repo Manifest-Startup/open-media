@@ -151,11 +151,12 @@ test('the homepage HTML carries readable text, JSON-LD and Link headers for agen
 });
 
 test('the sign-in gateway and the security settings address are the app, never profile shortcuts; /authorize is never one either (ADR 0042)', async () => {
-  for (const path of ['/signin?request=abc', '/settings/security']) {
+  for (const path of ['/signin?request=abc', '/settings/security', '/settings/cross-posting?connect=farcaster', '/settings/passkeys']) {
     const response = await ask(`https://openmedia.site${path}`);
     assert.equal(response!.status, 200, path);
     assert.equal(await response!.text(), 'app', path);
   }
   assert.equal(await ask('https://openmedia.site/authorize?client_id=x'), undefined, 'the OAuth endpoint is left to the Worker');
   assert.equal(await ask('https://openmedia.site/oauth'), undefined);
+  assert.equal(await ask('https://openmedia.site/settings/not-a-setting'), undefined, 'only real settings are app pages');
 });

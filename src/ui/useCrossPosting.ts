@@ -32,6 +32,10 @@ let loading: Promise<void> | undefined;
 const pendingConnections = new Map<DestinationId, AbortController>();
 const pendingText = new Map<DestinationId, { resolve: (value: string) => void; reject: (reason: Error) => void }>();
 
+// The account's record of connected networks, which agents read (ADR 0048). Loaded only when used.
+const relay = () => import('../data/networkRelay');
+const quietly = (work: Promise<unknown>) => { work.catch(() => undefined); };
+
 function update(change: (current: Snapshot) => Snapshot) {
   snapshot = change(snapshot);
   listeners.forEach((listener) => listener());
@@ -51,8 +55,60 @@ function load() {
       return { network, availability, account, busy: false, error: '', revokeHint: connector.revokeHint };
     }));
     update(() => ({ loaded: true, preferences, networks }));
+    quietly(syncWithAccount(networks));
   })();
   return loading;
+}
+
+/**
+ * Tells the account which networks this device connected (never a key), and takes the posting
+ * defaults saved with the account, which an agent may have changed (ADR 0048).
+ */
+async function syncWithAccount(networks: CrossPostNetworkState[]) {
+  const { reportNetworkConnection, loadPostingDefaults } = await relay();
+  await Promise.all(networks.filter((item) => item.account).map((item) => reportNetworkConnection(item.network, item.account!, !snapshot.preferences.excludedByDefault.includes(item.network))));
+  const saved = await loadPostingDefaults();
+  const excluded = new Set(snapshot.preferences.excludedByDefault);
+  for (const item of networks) {
+    const included = item.account ? saved[item.network] : undefined;
+    if (included === true) excluded.delete(item.network); else if (included === false) excluded.add(item.network);
+  }
+  const preferences = { excludedByDefault: crossPostNetworks.filter((item) => excluded.has(item)) };
+  if (JSON.stringify(preferences) === JSON.stringify(snapshot.preferences)) return;
+  update((current) => ({ ...current, preferences }));
+  await saveCrossPostPreferences(preferences);
+}
+
+/** Checks every network again, for example after the person's app ran a disconnect an agent asked for. */
+export function refreshCrossPosting(): Promise<void> {
+  loading = undefined;
+  return load();
+}
+
+/**
+ * Starts connecting a network, wherever it was asked for: the Connect button, or a link an agent
+ * handed the person (openmedia.site/settings/cross-posting?connect=farcaster).
+ */
+export async function connectNetwork(network: DestinationId): Promise<void> {
+  await load();
+  pendingConnections.get(network)?.abort();
+  const controller = new AbortController();
+  pendingConnections.set(network, controller);
+  updateNetwork(network, { busy: true, error: '', approval: undefined });
+  try {
+    const requestText = (request: TextRequest) => new Promise<string>((resolve, reject) => {
+      pendingText.set(network, { resolve, reject });
+      updateNetwork(network, { textRequest: request });
+      controller.signal.addEventListener('abort', () => reject(new PublishingError('Connecting was cancelled.')), { once: true });
+    }).finally(() => { pendingText.delete(network); updateNetwork(network, { textRequest: undefined }); });
+    const account = await (await publishingConnector(network)).connect({ signal: controller.signal, showApproval: (approval) => updateNetwork(network, { approval }), requestText });
+    updateNetwork(network, { account, busy: false, approval: undefined });
+    quietly(relay().then(({ reportNetworkConnection }) => reportNetworkConnection(network, account, !snapshot.preferences.excludedByDefault.includes(network))));
+  } catch (error) {
+    updateNetwork(network, { busy: false, approval: undefined, error: controller.signal.aborted ? '' : error instanceof Error ? error.message : 'Connecting didn’t finish. Try again.' });
+  } finally {
+    if (pendingConnections.get(network) === controller) pendingConnections.delete(network);
+  }
 }
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
@@ -89,25 +145,7 @@ export function useCrossPosting(eager = true) {
     return snapshot.loaded ? undefined : whenIdle(() => { load(); });
   }, [eager]);
 
-  const connect = useCallback(async (network: DestinationId) => {
-    pendingConnections.get(network)?.abort();
-    const controller = new AbortController();
-    pendingConnections.set(network, controller);
-    updateNetwork(network, { busy: true, error: '', approval: undefined });
-    try {
-      const requestText = (request: TextRequest) => new Promise<string>((resolve, reject) => {
-        pendingText.set(network, { resolve, reject });
-        updateNetwork(network, { textRequest: request });
-        controller.signal.addEventListener('abort', () => reject(new PublishingError('Connecting was cancelled.')), { once: true });
-      }).finally(() => { pendingText.delete(network); updateNetwork(network, { textRequest: undefined }); });
-      const account = await (await publishingConnector(network)).connect({ signal: controller.signal, showApproval: (approval) => updateNetwork(network, { approval }), requestText });
-      updateNetwork(network, { account, busy: false, approval: undefined });
-    } catch (error) {
-      updateNetwork(network, { busy: false, approval: undefined, error: controller.signal.aborted ? '' : error instanceof Error ? error.message : 'Connecting didn’t finish. Try again.' });
-    } finally {
-      if (pendingConnections.get(network) === controller) pendingConnections.delete(network);
-    }
-  }, []);
+  const connect = useCallback((network: DestinationId) => connectNetwork(network), []);
 
   /** Loads what a network's Connect button needs before it is tapped (see PublishingConnector.prepareConnect). */
   const prepareConnect = useCallback((network: DestinationId) => {
@@ -121,6 +159,7 @@ export function useCrossPosting(eager = true) {
     try {
       await (await publishingConnector(network)).disconnect();
       updateNetwork(network, { account: undefined, busy: false });
+      quietly(relay().then(({ forgetNetworkConnection }) => forgetNetworkConnection(network)));
     } catch (error) {
       updateNetwork(network, { busy: false, error: error instanceof Error ? error.message : 'Disconnecting failed. Try again.' });
     }
@@ -132,6 +171,7 @@ export function useCrossPosting(eager = true) {
     const preferences = { excludedByDefault: crossPostNetworks.filter((item) => excluded.has(item)) };
     update((current) => ({ ...current, preferences }));
     await saveCrossPostPreferences(preferences);
+    quietly(relay().then(({ reportPostsByDefault }) => reportPostsByDefault(network, included)));
   }, []);
 
   const connected = state.networks.filter((item) => item.account).map((item) => item.network);

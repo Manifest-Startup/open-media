@@ -18,7 +18,7 @@ import {
 } from '../../../src/domain/about';
 import { chatNetworks, unreachableChatNetworks } from '../../../src/domain/chatNetworks';
 import { authorNetworks, fetchAuthorPosts } from '../../../src/connectors/networkAuthors';
-import { networkConnectors } from '../../../src/connectors/networkFeeds';
+import { farcasterProfile, networkConnectors, snapchain } from '../../../src/connectors/networkFeeds';
 import { networkSearches } from '../../../src/connectors/networkSearch';
 import { collapseRepeatedPosts, NetworkId, networks } from '../../../src/domain/networkPosts';
 import { explainFeedPost, FeedMode, selectFeed, SocialPost } from '../../../src/domain/posts';
@@ -70,6 +70,16 @@ import { discloseLegalName, handleVerificationWebhook, startVerification, Verifi
 export type AgentEnv = { WEB_APP_HOSTS?: string; PROFILE_IMPORT_ALLOW_LOCAL?: string } & PublicApiEnv & BridgesEnv & ContactsEnv & VerificationEnv & PublicEventsEnv & PaymentsEnv & AgentAuthEnv & MarketplaceEnv & TranslateEnv & AiChatEnv;
 
 import { socialNetworks, SocialOAuthEnv, socialStatus } from './socialOAuth.js';
+import { crossPostNetworks, destinationNames, DestinationId, isOAuthNetwork } from '../../../src/domain/crossPosting';
+import { farcasterReplyComments } from '../../../src/domain/farcasterLinks';
+import { mentionedFids } from '../../../src/domain/farcasterCasts';
+import { FarcasterCastMessage } from '../../../src/domain/networkPosts';
+import { handOffLink, handOffSettings, isDestination, NetworkActionKind, parseInteractionTarget, parseNetworkAction } from '../../../src/domain/networkRelay';
+
+interface NetworkActionView { id: string; kind: string; network: string; status: string; result: unknown; error: string | null; created_at: string; updated_at: string }
+const networkActionColumns = 'id,kind,network,status,result,error,created_at,updated_at';
+const networkActionView = (row: NetworkActionView) => ({ id: row.id, kind: row.kind, network: row.network, status: row.status, result: row.result ?? null, error: row.error ?? null, createdAt: row.created_at, updatedAt: row.updated_at });
+const relayNote = 'Queued for the person’s Open Media app: it signs and runs each action with the key on their device the next time Open Media is open there (it checks every minute while open), so status stays pending until then. Check with network_actions; pending actions expire after 7 days.';
 
 const version = '1.0.0';
 const sources = ['open-media', 'farcaster', 'lens', 'hive', 'deso', 'bluesky', 'mastodon', 'nostr'] as const;
@@ -341,12 +351,12 @@ export function networksDescription(env: AgentEnv) {
       return {
         id, name: networks[id].displayName, kind: 'open social network', readsWithoutAccount: true,
         capabilities: descriptor.capabilities.map((capability) => ({ operation: capability.operation, available: capability.available, ...(capability.reason ? { reason: capability.reason } : {}) })),
-        crossPosting: 'Connect it in the app (Settings → Cross-posting) with a key you approve in that network; Open Media never asks for a seed phrase.',
+        crossPosting: 'Connect it with a key you approve in that network (an agent hands you the link with connect_network); the key stays on your device and Open Media never asks for a seed phrase. Agents then post, like, reshare and reply there through your Open Media app (cross_post, interact_on_network).',
       };
     }),
     // ADR 0033: closed networks Open Media posts to (never reads) through their official OAuth APIs.
-    postingNetworks: socialNetworks.map((id) => ({ id, name: { x: 'X', threads: 'Threads', linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook Pages' }[id], kind: 'closed social network, posting only', available: socialStatus(env as unknown as SocialOAuthEnv)[id], how: 'Connect it in the app (Settings → Cross-posting); the network asks you to approve Open Media.' })),
-    email: { id: 'email', name: 'Email', kind: 'IMAP or POP3 with SMTP', capabilities: ['read', 'reply', 'send'], how: 'Connect in the app (Settings → Email & connections), or POST /v1/mail-accounts with your access token.' },
+    postingNetworks: socialNetworks.map((id) => ({ id, name: { x: 'X', threads: 'Threads', linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook Pages' }[id], kind: 'closed social network, posting only', available: socialStatus(env as unknown as SocialOAuthEnv)[id], how: 'Connect it in Settings → Cross-posting (an agent hands you the link with connect_network); the network asks you to approve Open Media. Agents then cross-post there through your Open Media app (cross_post).' })),
+    email: { id: 'email', name: 'Email', kind: 'IMAP or POP3 with SMTP', capabilities: ['read', 'reply', 'send'], how: 'Connect in Settings → Email & connections, with connect_mailbox (IMAP or POP3), open_in_app for Gmail or Outlook sign-in, or POST /v1/mail-accounts with your access token.' },
     chatNetworks: chatNetworks.map((network) => ({
       id: network.id, name: network.name, kind: 'chat bridge (opt-in)', runningOnThisServer: running.has(network.id), accountRisk: network.risk,
       ...(network.setup && !running.has(network.id) ? { setup: network.setup } : {}),
@@ -597,7 +607,10 @@ export class Account {
     await this.rpc('open_media_delete_post', { p_post_id: id });
     const files = [row?.video_path, row?.video_poster_path].filter((path): path is string => Boolean(path));
     if (files.length) await this.rest('DELETE', '/storage/v1/object/post-videos', { prefixes: files }).catch(() => undefined);
-    return { deleted: id };
+    // Copies on other networks were signed on the person's device; their app deletes them where the network allows (ADR 0048).
+    const connected = await this.rest<{ network: string }[]>('GET', '/rest/v1/network_connections?select=network&limit=1').catch(() => []);
+    const copies = connected.length ? await this.removeCrossPostCopies(id).catch(() => undefined) : undefined;
+    return copies ? { deleted: id, copies, note: 'Copies on other networks are deleted by the person’s Open Media app where the network allows it (Farcaster does); see network_actions.' } : { deleted: id };
   }
 
   async report(id: string, reason: unknown, details: unknown) {
@@ -806,6 +819,9 @@ export class Account {
     // Drafts are the person's own unsent words (ADR 0045), so they are part of their data too.
     // No catch: an export that silently lacked the drafts would look complete when it isn't.
     exported.messageDrafts = (await this.rest<DraftRow[]>('GET', `/rest/v1/message_drafts?select=${draftColumns}&order=created_at.asc`)).map(draftView);
+    // Networks connected on the person's devices and actions agents queued for them (ADR 0048); never a key.
+    exported.networkConnections = await this.rest('GET', '/rest/v1/network_connections?select=network,handle,profile_url,posts_by_default,updated_at&order=network.asc').catch(() => []);
+    exported.networkActions = await this.rest('GET', '/rest/v1/network_actions?select=id,kind,network,payload,status,result,error,source_app,created_at,updated_at&order=created_at.asc').catch(() => []);
     // The professional profile also comes as a JSON Resume document, for resume tools (ADR 0018).
     const profile = exported?.profile as { handle?: string; display_name?: string; professional?: unknown } | null | undefined;
     try {
@@ -1454,8 +1470,8 @@ export class Account {
     return {
       data: (rows ?? []).map((row) => ({
         mailboxId: row.account_id, account: row.account_email, folder: row.mailbox, from: row.sender ?? '', to: Array.isArray(row.recipients) ? row.recipients : [],
-        subject: row.subject ?? '', text: row.body_text ?? '', sentAt: row.sent_at, messageId: row.source_message_id, inReplyTo: row.in_reply_to ?? null,
-        senderVerified: row.sender_verified === true, attachments: Array.isArray(row.attachments) ? row.attachments.length : 0,
+        id: row.id, subject: row.subject ?? '', text: row.body_text ?? '', sentAt: row.sent_at, messageId: row.source_message_id, inReplyTo: row.in_reply_to ?? null,
+        senderVerified: row.sender_verified === true, attachments: Array.isArray(row.attachments) ? (row.attachments as { filename?: string; contentType?: string; size?: number }[]).map((file, index) => ({ index, filename: file?.filename ?? 'attachment', contentType: file?.contentType ?? null, size: file?.size ?? null })) : [],
       })),
       note: 'Imported email is not end-to-end encrypted.',
     };
@@ -1581,8 +1597,184 @@ export class Account {
     const server = await this.call<{ farcaster?: boolean }>('GET', '/v1/cross-posting/status');
     return {
       ...server,
-      how: 'Cross-posting is signed on the person’s own device with keys they approved in each network (Farcaster, Lens, Hive, DeSo); Open Media never holds those keys. Posts published through this API go to Open Media only. To publish everywhere, the person posts from the app, where connected networks are on by default.',
+      how: 'Network keys stay on the person’s own device (ADR 0048). See which networks they connected with list_connected_networks; connect one with connect_network (a link they open); then cross_post, interact_on_network and undo_on_network queue the action and the person’s Open Media app signs and runs it, which network_actions reports. `farcaster` here says whether Open Media’s server is set up to help Farcaster connections, not whether the person connected it.',
     };
+  }
+
+  // ─── Networks connected on the person's device (ADR 0048) ───────────────────────────────────
+
+  /** The web app's origin, where hand-off links open (the sign-in gateway lives there too). */
+  private appOrigin(): string {
+    const gateway = (this.env as { SIGN_IN_GATEWAY_URL?: string }).SIGN_IN_GATEWAY_URL;
+    try { return new URL(gateway || 'https://openmedia.site/signin').origin; } catch { return 'https://openmedia.site'; }
+  }
+
+  /** A link that opens one place in the app for a step only the person can do (ADR 0048). */
+  openInApp(setting: unknown, why?: unknown) {
+    const link = typeof setting === 'string' ? handOffLink(this.appOrigin(), setting) : undefined;
+    if (!link) throw new AgentError(400, 'bad_request', `setting must be one of: ${handOffSettings.join(', ')} (find_setting finds the right one).`);
+    return {
+      action_required: { ...link, message: `${typeof why === 'string' && why.trim() ? `${why.trim().slice(0, 300)} ` : ''}Open this in Open Media: ${link.where}. On the phone, use appUrl to open the installed app.` },
+      note: 'Give the person the link and wait until they say it’s done, then check with the matching read tool.',
+    };
+  }
+
+  async connectedNetworks() {
+    const rows = await this.rest<{ network: string; handle: string; profile_url: string | null; posts_by_default: boolean; updated_at: string }[]>('GET', '/rest/v1/network_connections?select=network,handle,profile_url,posts_by_default,updated_at');
+    const byNetwork = new Map(rows.map((row) => [row.network, row]));
+    const social = socialStatus(this.env as unknown as SocialOAuthEnv) as Partial<Record<string, boolean>>;
+    return {
+      networks: crossPostNetworks.map((network) => {
+        const row = byNetwork.get(network);
+        const closed = isOAuthNetwork(network);
+        const available = closed ? social[network] === true : true;
+        return { network, name: destinationNames[network], connected: Boolean(row), handle: row?.handle ?? null, profileUrl: row?.profile_url ?? null, postsByDefault: row ? row.posts_by_default : null, available, lastReported: row?.updated_at ?? null };
+      }),
+      note: 'The person’s Open Media app reports these when a connection changes, so a network connected on a device that hasn’t opened Open Media since may be missing. Connect one with connect_network.',
+    };
+  }
+
+  async connectNetwork(network: unknown) {
+    if (!isDestination(network)) throw new AgentError(400, 'bad_request', `network must be one of ${crossPostNetworks.join(', ')}.`);
+    const link = handOffLink(this.appOrigin(), 'cross-posting', { connect: network })!;
+    const name = destinationNames[network];
+    return {
+      network,
+      action_required: { ...link, message: `Open this to connect ${name}: Open Media opens Settings → Cross-posting and starts connecting, then ${name} asks you to approve Open Media. Open it on the device you post from (appUrl opens the phone app); the key stays on that device. Open Media never asks for a seed phrase.` },
+      note: `When they say it’s done, call list_connected_networks to confirm ${name} shows as connected.`,
+    };
+  }
+
+  async setNetworkPostingDefault(network: unknown, postsByDefault: unknown) {
+    if (!isDestination(network)) throw new AgentError(400, 'bad_request', `network must be one of ${crossPostNetworks.join(', ')}.`);
+    if (typeof postsByDefault !== 'boolean') throw new AgentError(400, 'bad_request', 'postsByDefault must be true or false.');
+    const updated = await this.rest<{ network: string }[]>('PATCH', `/rest/v1/network_connections?network=eq.${network}&select=network`, { posts_by_default: postsByDefault, updated_at: new Date().toISOString() }, 'return=representation');
+    if (!updated.length) throw new AgentError(409, 'not_connected', `${destinationNames[network]} isn’t connected. Connect it first with connect_network.`);
+    return { network, postsByDefault, note: 'The person’s app applies this the next time it opens.' };
+  }
+
+  /**
+   * Queues an action for the person's own device to sign and run. An agent's own key (`agent`) never
+   * repeats; an automatic one (`auto`) only stops a duplicate while the first is still waiting, so a
+   * like after an undo, or a retry after a failure, is queued again.
+   */
+  private async queueNetworkAction(kind: string, network: string, payload: Record<string, unknown>, key: { agent?: unknown; auto?: string } = {}) {
+    if (network !== 'all') {
+      const [connected] = await this.rest<{ network: string }[]>('GET', `/rest/v1/network_connections?network=eq.${network}&select=network`);
+      if (!connected) {
+        const link = handOffLink(this.appOrigin(), 'cross-posting', { connect: network as DestinationId })!;
+        throw new AgentError(409, 'not_connected', `${destinationNames[network as DestinationId] ?? network} isn’t connected to Open Media. Give the person this link to connect it, then try again: ${link.url} (phone app: ${link.appUrl}).`);
+      }
+    }
+    const parsed = parseNetworkAction({ kind: kind as NetworkActionKind, network, payload });
+    if (!parsed.ok) throw new AgentError(400, 'bad_request', parsed.reason);
+    const idempotency = typeof key.agent === 'string' && key.agent.trim() ? `agent:${key.agent.trim().slice(0, 200)}` : key.auto ? `auto:${key.auto.slice(0, 200)}` : undefined;
+    const row = { kind, network, payload, source_app: this.signedAgent && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(this.signedAgent) ? this.signedAgent : null, idempotency_key: idempotency ?? null };
+    try {
+      const [created] = await this.rest<NetworkActionView[]>('POST', `/rest/v1/network_actions?select=${networkActionColumns}`, row, 'return=representation');
+      return networkActionView(created);
+    } catch (error) {
+      if (idempotency && error instanceof AgentError && /duplicate|unique|already/i.test(error.message)) {
+        const [existing] = await this.rest<NetworkActionView[]>('GET', `/rest/v1/network_actions?idempotency_key=eq.${encodeURIComponent(idempotency)}&select=${networkActionColumns}&order=created_at.desc&limit=1`);
+        if (existing) return networkActionView(existing);
+      }
+      throw error;
+    }
+  }
+
+  /** Cross-posts one of the person's own Open Media posts to networks they connected. */
+  async crossPost(postId: unknown, wanted: unknown, key?: unknown) {
+    if (typeof postId !== 'string' || !uuid.test(postId)) throw new AgentError(404, 'not_found', 'Post not found.');
+    const [post] = await this.rest<{ id: string; client_id: string; body: string; author_id: string; removed_at: string | null }[]>('GET', `/rest/v1/posts?id=eq.${postId}&author_id=eq.${this.userId}&select=id,client_id,body,author_id,removed_at`);
+    if (!post || post.removed_at) throw new AgentError(404, 'not_found', 'Only the person’s own published posts can be cross-posted.');
+    let targets: DestinationId[];
+    if (wanted === undefined || wanted === null) {
+      const rows = await this.rest<{ network: string }[]>('GET', '/rest/v1/network_connections?posts_by_default=eq.true&select=network');
+      targets = rows.map((item) => item.network).filter(isDestination);
+      if (!targets.length) throw new AgentError(409, 'not_connected', 'No network is connected with posting on by default. Connect one with connect_network, or name the networks.');
+    } else {
+      if (!Array.isArray(wanted) || !wanted.length || !wanted.every(isDestination)) throw new AgentError(400, 'bad_request', `networks must list some of ${crossPostNetworks.join(', ')}.`);
+      targets = [...new Set(wanted)];
+    }
+    const queued = [];
+    for (const network of targets) queued.push(await this.queueNetworkAction('cross_post', network, { postId: post.id, clientId: post.client_id, text: post.body }, typeof key === 'string' && key.trim() ? { agent: `${key.trim()}:${network}` } : { auto: `cross_post:${post.id}:${network}` }));
+    return { actions: queued, note: relayNote };
+  }
+
+  async interactOnNetwork(postId: unknown, target: unknown, interaction: unknown, text: unknown, key?: unknown) {
+    const parsed = parseInteractionTarget(target);
+    if (!parsed) throw new AgentError(400, 'bad_request', 'target must be the post’s target on its network, as get_feed and search return it.');
+    const id = typeof postId === 'string' && postId ? postId : JSON.stringify(parsed);
+    const payload = { postId: id, target: parsed, interaction, ...(interaction === 'comment' ? { text } : {}) };
+    const auto = interaction === 'comment' ? undefined : `${interaction}:${parsed.network}:${id}`;
+    return { action: await this.queueNetworkAction('interact', parsed.network, payload, { agent: key, auto }), note: relayNote };
+  }
+
+  async undoOnNetwork(postId: unknown, target: unknown, interaction: unknown) {
+    const parsed = parseInteractionTarget(target);
+    if (!parsed) throw new AgentError(400, 'bad_request', 'target must be the post’s target on its network, as get_feed and search return it.');
+    const id = typeof postId === 'string' && postId ? postId : JSON.stringify(parsed);
+    return { action: await this.queueNetworkAction('undo', parsed.network, { postId: id, target: parsed, interaction }, { auto: `undo:${interaction}:${parsed.network}:${id}` }), note: relayNote };
+  }
+
+  async disconnectNetwork(network: unknown) {
+    if (!isDestination(network)) throw new AgentError(400, 'bad_request', `network must be one of ${crossPostNetworks.join(', ')}.`);
+    return { action: await this.queueNetworkAction('disconnect', network, {}, { auto: `disconnect:${network}` }), note: `${relayNote} Disconnecting forgets the key on the device; the network’s own settings can revoke it there too.` };
+  }
+
+  async removeCrossPostCopies(postId: string) {
+    return this.queueNetworkAction('remove_copies', 'all', { postId }, { auto: `remove_copies:${postId}` });
+  }
+
+  async networkActions(status: unknown, limit = 50) {
+    const filter = typeof status === 'string' && ['pending', 'running', 'done', 'failed', 'cancelled'].includes(status) ? `&status=eq.${status}` : '';
+    const rows = await this.rest<NetworkActionView[]>('GET', `/rest/v1/network_actions?select=${networkActionColumns}${filter}&order=created_at.desc&limit=${Math.min(200, Math.max(1, limit))}`);
+    return { actions: rows.map(networkActionView), note: relayNote };
+  }
+
+  async cancelNetworkAction(id: unknown) {
+    if (typeof id !== 'string' || !uuid.test(id)) throw new AgentError(404, 'not_found', 'Action not found.');
+    const [row] = await this.rest<NetworkActionView[]>('PATCH', `/rest/v1/network_actions?id=eq.${id}&status=eq.pending&select=${networkActionColumns}`, { status: 'cancelled', updated_at: new Date().toISOString() }, 'return=representation');
+    if (!row) throw new AgentError(409, 'not_pending', 'Only actions that haven’t started can be cancelled.');
+    return networkActionView(row);
+  }
+
+  // ─── Reports, GIFs and email attachments ────────────────────────────────────────────────────
+
+  async reportComment(id: unknown, reason: unknown, details: unknown) {
+    if (typeof id !== 'string' || !uuid.test(id)) throw new AgentError(404, 'not_found', 'Comment not found.');
+    if (!reportReasons.includes(reason as typeof reportReasons[number])) throw new AgentError(400, 'bad_request', `reason must be one of ${reportReasons.join(', ')}.`);
+    await this.rpc('open_media_report_comment', { p_comment_id: id, p_reason: reason, p_details: typeof details === 'string' ? details.slice(0, 1000) : '' });
+    return { reported: id };
+  }
+
+  async reportPerson(userId: unknown, reason: unknown, details: unknown) {
+    if (typeof userId !== 'string' || !uuid.test(userId)) throw new AgentError(404, 'not_found', 'Person not found.');
+    if (!['harassment', 'spam', 'other'].includes(reason as string)) throw new AgentError(400, 'bad_request', 'reason must be harassment, spam or other.');
+    await this.rpc('open_media_report_person', { p_user_id: userId, p_reason: reason, p_details: typeof details === 'string' ? details.slice(0, 1000) : '' });
+    return { reported: userId };
+  }
+
+  async gifs(query: unknown, kind: unknown) {
+    const q = typeof query === 'string' ? query.trim().slice(0, 80) : '';
+    const params = new URLSearchParams({ q, offset: '0' });
+    if (kind === 'stickers') params.set('kind', 'stickers');
+    const found = await this.call<{ gifs: unknown[] }>('GET', `/v1/media/gifs?${params}`);
+    return { ...found, note: 'To send one, put its url alone as the text of send_message; Open Media shows it as a GIF.' };
+  }
+
+  async emailAttachment(messageId: unknown, index: unknown) {
+    if (typeof messageId !== 'string' || !uuid.test(messageId)) throw new AgentError(404, 'not_found', 'Email not found.');
+    const rows = await this.rpc<{ id: string; attachments: { filename?: string; contentType?: string; size?: number; storagePath?: string }[] | null }[]>('open_media_list_mail_messages', { p_limit: 500 });
+    const message = (rows ?? []).find((row) => row.id === messageId);
+    if (!message) throw new AgentError(404, 'not_found', 'Email not found among the newest 500.');
+    const files = Array.isArray(message.attachments) ? message.attachments : [];
+    const at = typeof index === 'number' && Number.isInteger(index) ? index : 0;
+    const file = files[at];
+    if (!file?.storagePath || !file.storagePath.startsWith(`${this.userId}/`)) throw new AgentError(404, 'not_found', `That email has ${files.length} attachment(s); this one isn’t stored.`);
+    const signed = await this.rest<{ signedURL?: string }>('POST', `/storage/v1/object/sign/mail-attachments/${file.storagePath.split('/').map(encodeURIComponent).join('/')}`, { expiresIn: 600 });
+    if (!signed.signedURL) throw new AgentError(502, 'upstream_unavailable', 'The attachment link couldn’t be made. Try again.');
+    return { filename: file.filename ?? 'attachment', contentType: file.contentType ?? 'application/octet-stream', size: file.size ?? null, url: `${this.env.SUPABASE_URL}/storage/v1${signed.signedURL}`, expiresInSeconds: 600, note: 'A private link to the person’s file: don’t share it.' };
   }
 
   // Safety.
@@ -1862,6 +2054,7 @@ function registerPublicTools(server: McpServer, env: AgentEnv, origin: string) {
   tool(server, 'preview_feed_lens', { title: 'Preview a feed lens', description: 'The public feed as a lens would show it, without saving anything. Give lens (an id), manifest (a lens object) or request (plain words). Each post carries its “why”.', input: { lens: z.string().optional(), manifest: z.record(z.string(), z.unknown()).optional(), request: z.string().max(400).optional(), sources: z.array(sourceEnum).optional(), kind: z.enum(['feed', 'clips']).optional() }, readOnly: true, view: appViewUri }, (args) => previewLens(env, origin, args));
   tool(server, 'search', { title: 'Search everything public', description: 'Plain-language search across public posts on Open Media, Farcaster, Lens, Hive and DeSo, plus matching app settings. Understands phrases like “videos about ethereum on lens today” and says what it understood and how each network was searched.', input: { query: z.string().min(1).max(200) }, readOnly: true, view: appViewUri },
     (args) => search(env, origin, String(args.query)));
+  tool(server, 'get_network_replies', { title: 'Read replies on another network', description: 'Replies already on a post from another network, as the app shows them: Farcaster replies (newest hundred, with their authors), read from a public node. Other networks keep replies on the network itself: link the post’s source.', input: { target: z.record(z.string(), z.unknown()).describe('The post’s `target` from get_feed or search') }, readOnly: true }, (args) => networkReplies(args.target));
   tool(server, 'get_post', { title: 'Get a post', description: 'One public Open Media post by id.', input: { id: z.string() }, readOnly: true }, (args) => publicPost(env, origin, String(args.id)));
   tool(server, 'get_profile', { title: 'Get a profile', description: 'A public Open Media profile by handle, with recent posts.', input: { handle: z.string() }, readOnly: true, view: appViewUri }, (args) => publicProfile(env, origin, String(args.handle)));
   tool(server, 'get_resume', { title: 'Get someone’s resume', description: 'A person’s public professional profile as a JSON Resume document (only the fields they show to everyone), as their openmedia.site/@handle/resume page shows it.', input: { handle: z.string() }, readOnly: true }, async (args) => (await publicResume(env, origin, String(args.handle), 'json')).json());
@@ -2023,7 +2216,24 @@ function registerAccountTools(server: McpServer, account: Account) {
   tool(server, 'disconnect_chat_network', { title: 'Disconnect a chat network', description: 'Remove the linked device and Open Media’s copy of those chats. The person’s account on that network is not changed.', input: { network: z.string(), loginId: z.string().optional() }, readOnly: false }, (args) => account.disconnectChat(String(args.network), args.loginId));
 
   // Cross-posting
-  tool(server, 'cross_posting_status', { title: 'Cross-posting', description: 'Which networks this server can help cross-post to, and how cross-posting works (it is signed on the person’s device, so posts made through this API go to Open Media only).', input: {}, readOnly: true }, () => account.crossPosting());
+  tool(server, 'cross_posting_status', { title: 'Cross-posting', description: 'Whether Open Media’s server is set up to help connect Farcaster, and how cross-posting works for agents (keys stay on the person’s device; list_connected_networks, connect_network and cross_post do the rest).', input: {}, readOnly: true }, () => account.crossPosting());
+  // Networks connected on the person's own device, and actions their app signs there (ADR 0048).
+  const destination = z.enum(crossPostNetworks as [DestinationId, ...DestinationId[]]);
+  const networkTarget = z.record(z.string(), z.unknown()).describe('The post on its network, exactly as get_feed or search returns it in `target` (for example {network: "farcaster", fid, hash}).');
+  tool(server, 'list_connected_networks', { title: 'Networks connected for posting', description: 'Every network the person can post to from Open Media (Bluesky, Mastodon, Nostr, Farcaster, Lens, Hive, DeSo, X, Threads, LinkedIn, Instagram, Facebook): whether they connected it and as whom, whether new posts go there by default, and whether Open Media supports it right now.', input: {}, readOnly: true }, () => account.connectedNetworks());
+  tool(server, 'connect_network', { title: 'Connect a network', description: 'Returns a link that opens Open Media at Settings → Cross-posting and starts connecting the network; the person approves Open Media in that network (the key stays on their device, never a seed phrase). Give them the link (appUrl on their phone), wait until they say it is done, then confirm with list_connected_networks.', input: { network: destination }, readOnly: true }, (args) => account.connectNetwork(args.network));
+  tool(server, 'disconnect_network', { title: 'Disconnect a network', description: 'Asks the person’s Open Media app to forget its key for a network, so Open Media stops posting there. Confirm with the person first.', input: { network: destination }, readOnly: false }, (args) => account.disconnectNetwork(args.network));
+  tool(server, 'set_network_posting_default', { title: 'Post to a network by default', description: 'Whether new posts go to a connected network unless the person turns it off for one post.', input: { network: destination, postsByDefault: z.boolean() }, readOnly: false }, (args) => account.setNetworkPostingDefault(args.network, args.postsByDefault));
+  tool(server, 'cross_post', { title: 'Cross-post to other networks', description: 'Publishes one of the person’s own Open Media posts (from publish_post) to networks they connected: the ones on by default, or the networks you name. Their Open Media app signs and publishes each copy; check network_actions for links to the copies. Public on every network: confirm the networks with the person first.', input: { postId: z.string(), networks: z.array(destination).optional(), idempotencyKey: z.string().max(200).optional() }, readOnly: false }, (args) => account.crossPost(args.postId, args.networks, args.idempotencyKey));
+  tool(server, 'interact_on_network', { title: 'Like, reshare or reply on another network', description: 'Likes, reshares (recasts, reblogs, reposts) or replies to a post from Farcaster, Lens, Hive, DeSo, Bluesky, Mastodon or Nostr as the person’s connected account. Their Open Media app signs it. Public: confirm with the person first, and the exact text for a reply.', input: { postId: z.string().optional().describe('The post’s id from get_feed or search'), target: networkTarget, interaction: z.enum(['like', 'reshare', 'comment']), text: z.string().min(1).max(5000).optional().describe('Required for comment'), idempotencyKey: z.string().max(200).optional() }, readOnly: false }, (args) => account.interactOnNetwork(args.postId, args.target, args.interaction, args.text, args.idempotencyKey));
+  tool(server, 'undo_on_network', { title: 'Take back a like or reshare', description: 'Takes back a like or reshare on another network where the network allows it (Farcaster does). Their Open Media app signs it.', input: { postId: z.string().optional(), target: networkTarget, interaction: z.enum(['like', 'reshare']) }, readOnly: false }, (args) => account.undoOnNetwork(args.postId, args.target, args.interaction));
+  tool(server, 'network_actions', { title: 'Network actions and their results', description: 'Cross-posts, likes, reshares, replies and disconnects queued for the person’s device, newest first: pending (waiting for their Open Media app to be open), running, done (with links), failed (with the reason) or cancelled.', input: { status: z.enum(['pending', 'running', 'done', 'failed', 'cancelled']).optional(), limit: z.number().int().min(1).max(200).optional() }, readOnly: true }, (args) => account.networkActions(args.status, args.limit as number | undefined));
+  tool(server, 'cancel_network_action', { title: 'Cancel a network action', description: 'Cancels a queued network action that hasn’t started yet.', input: { id: z.string() }, readOnly: false }, (args) => account.cancelNetworkAction(args.id));
+  tool(server, 'open_in_app', { title: 'Hand a step to the person', description: 'For steps only the person’s own hand can do (passwords, passkeys, the authenticator app and recovery codes; pasting an AI key; signing in to Gmail or Outlook; linking a wallet; choosing a profile picture or a video file; apps signed in with Open Media; device settings such as translation and appearance): returns a link that opens that exact place in Open Media. Use find_setting to pick the setting. Give the person the link, wait until they say it’s done, then check.', input: { setting: z.string().describe('A setting id from find_setting, such as password, passkeys, open-media-ai, email, payments, edit-profile, signed-in-apps, translation'), why: z.string().max(300).optional().describe('One short sentence the person sees with the link') }, readOnly: true }, (args) => account.openInApp(args.setting, args.why));
+  tool(server, 'report_comment', { title: 'Report a comment', description: 'Report a comment for review. Only when the person asks.', input: { id: z.string(), reason: z.enum(reportReasons), details: z.string().max(1000).optional() }, readOnly: false }, (args) => account.reportComment(args.id, args.reason, args.details));
+  tool(server, 'report_person', { title: 'Report a person', description: 'Report someone’s profile for review. Only when the person asks.', input: { userId: z.string(), reason: z.enum(['harassment', 'spam', 'other']), details: z.string().max(1000).optional() }, readOnly: false }, (args) => account.reportPerson(args.userId, args.reason, args.details));
+  tool(server, 'search_gifs', { title: 'Find a GIF or sticker', description: 'GIFs or stickers for a word, as the message composer shows them. To send one, use its url alone as the text of send_message.', input: { query: z.string().min(1).max(80), kind: z.enum(['gifs', 'stickers']).optional() }, readOnly: true }, (args) => account.gifs(args.query, args.kind));
+  tool(server, 'get_email_attachment', { title: 'Open an email attachment', description: 'A private link (valid 10 minutes) to one attachment of an email from list_email, by the email’s id and the attachment’s index. Don’t share the link.', input: { emailId: z.string(), index: z.number().int().min(0).max(100).optional() }, readOnly: true }, (args) => account.emailAttachment(args.emailId, args.index));
   // App parity: what the app's screens do, for agents too (the parity guard is agentParity.test.ts).
   tool(server, 'edit_profile', { title: 'Edit my name and bio', description: 'Change the person’s display name and/or bio, as Edit profile in the app does. Their @handle does not change, and a profile picture is chosen in the app. Public: confirm the exact new text with the person first.', input: { displayName: z.string().min(1).max(80).optional(), bio: z.string().max(240).optional() }, readOnly: false }, (args) => account.editProfile(args));
   tool(server, 'get_conversation_messages', { title: 'Read a conversation', description: 'Messages in one of the person’s Open Media conversations, oldest first, with each message’s id (for replies and reactions). Page back with before (a message id or an ISO time).', input: { conversationId: z.string(), limit: z.number().int().min(1).max(200).optional(), before: z.string().optional() }, readOnly: true }, (args) => account.messages(String(args.conversationId), { limit: args.limit, before: args.before }));
@@ -2959,4 +3169,16 @@ function decodeFeedCursor(value: string): FeedCursor {
   } catch {
     throw new AgentError(400, 'bad_request', 'The cursor is invalid. Use nextCursor from a previous response.');
   }
+}
+
+/** Replies on a post from another network (ADR 0039, 0048), the same reading the app does. */
+async function networkReplies(value: unknown) {
+  const target = parseInteractionTarget(value);
+  if (!target) throw new AgentError(400, 'bad_request', 'target must be the post’s target on its network, as get_feed and search return it.');
+  if (target.network !== 'farcaster') return { network: target.network, replies: [], note: `${networks[target.network].displayName} replies stay on ${networks[target.network].displayName}; open the post’s source link to read them.` };
+  const page = await snapchain<{ messages?: FarcasterCastMessage[] }>(`/v1/castsByParent?fid=${target.fid}&hash=${target.hash}&pageSize=100&reverse=true`);
+  const replies = page.messages ?? [];
+  const fids = [...new Set([...replies.map((reply) => reply.data.fid), ...mentionedFids(replies.map((reply) => reply.data.castAddBody))])].slice(0, 80);
+  const profiles = new Map((await Promise.all(fids.map((fid) => farcasterProfile(fid)))).map((profile) => [profile.fid, profile]));
+  return { network: 'farcaster', replies: farcasterReplyComments(replies, profiles) };
 }

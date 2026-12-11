@@ -7,7 +7,7 @@
 | **Developer app** | None (open protocol). No OAuth client metadata is published today. |
 | **Secrets** | None on the server. The app password is used once and never stored. |
 | **Status** | Built: reading on; posting available to anyone who connects (ADR 0033) |
-| **Last reviewed** | 2026-12-08 by Claude Code for the owner |
+| **Last reviewed** | 2026-12-10 by Claude Code for the owner |
 | **Next review** | 2027-06-08, or sooner if Bluesky changes its Developer Guidelines, terms, rate limits or deprecates app passwords |
 | **Related ADRs** | [0033](../adrs/0033-every-social-network-bluesky-mastodon-nostr-and-official-oauth.md) |
 
@@ -19,6 +19,8 @@ Reading and posting meet Bluesky's Developer Guidelines on spam, deletion of the
 
 | Data | Why | Where it lives | How long | How it is deleted |
 |---|---|---|---|---|
+| The connected Bluesky account's handle and profile link, and whether new posts go there by default | So the person's own agents can see which networks they connected (ADR 0048). Never a key, token or password. | `network_connections` on Open Media's server, readable only by the person (row-level security) | Until they disconnect Bluesky or delete their account | Deleted on disconnect; deleted with the account |
+| Actions the person's agents queued for Bluesky (a post's text to cross-post, or the Bluesky post to like, reshare or reply to, and the result) | So the person's Open Media app can sign them with the key on their device (ADR 0048); the server cannot sign anything | `network_actions` on Open Media's server, readable only by the person | Kept with the account so the person and their agents can see what was done; pending ones expire unrun after 7 days | Deleted with the account; included in the data export |
 | Public posts, author names and avatars from Bluesky's AppView | To show Bluesky in Feed and search | In memory on the person's device while the feed is open; never sent to or stored on Open Media's server | Until the app reloads | Not stored; each load reads the current state, so posts deleted on Bluesky disappear |
 | App password | Exchanged once for a session | Typed by the person, sent only to their PDS, never stored | One request | Not stored. The person can delete it in Bluesky at any time. |
 | Session tokens (`accessJwt`, `refreshJwt`), DID, handle, PDS address | To post, reply, like and repost as the person | The person's device: Keychain/Keystore on phones; on the web, encrypted (AES-GCM, non-extractable key in IndexedDB) | Until the person disconnects, signs out or deletes their account | Disconnect ends the session on the PDS (`deleteSession`) and removes it from the device; sign-out and account deletion remove it from the device |
@@ -87,3 +89,4 @@ Sources are listed with IDs (S1…) under Sources. All were read on 2026-12-08.
 |---|---|
 | 2026-12-08 | Report created. Found G-01 to G-06. |
 | 2026-12-08 | Session moved to `networkSecretStorage()`: encrypted on the web, old plain copies sealed on first read (G-01 fixed). The per-account owner check is still missing (new G-07). |
+| 2026-12-10 | Agents can reach Bluesky through the person's device (ADR 0048): the server now keeps the connected handle and profile link and the actions agents queue, never a key; the person's app signs each action. Rows added to *What Open Media accesses and keeps*. |

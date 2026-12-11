@@ -7,7 +7,7 @@
 | **Developer app** | None (open protocol, no central operator) |
 | **Secrets** | None on the server. For NIP-46, a random connection key made on the device, which can only talk to the signer. |
 | **Status** | Built: reading on; posting available to anyone who connects a signer (ADR 0033) |
-| **Last reviewed** | 2026-12-08 by Claude Code for the owner |
+| **Last reviewed** | 2026-12-10 by Claude Code for the owner |
 | **Next review** | 2027-06-08, or sooner if the NIPs Open Media uses change or a default relay changes its policy |
 | **Related ADRs** | [0033](../adrs/0033-every-social-network-bluesky-mastodon-nostr-and-official-oauth.md) |
 
@@ -19,6 +19,8 @@ Nostr has no company, developer terms or central rules: the requirements are the
 
 | Data | Why | Where it lives | How long | How it is deleted |
 |---|---|---|---|---|
+| The connected Nostr account's handle and profile link, and whether new posts go there by default | So the person's own agents can see which networks they connected (ADR 0048). Never a key, token or password. | `network_connections` on Open Media's server, readable only by the person (row-level security) | Until they disconnect Nostr or delete their account | Deleted on disconnect; deleted with the account |
+| Actions the person's agents queued for Nostr (a post's text to cross-post, or the Nostr post to like, reshare or reply to, and the result) | So the person's Open Media app can sign them with the key on their device (ADR 0048); the server cannot sign anything | `network_actions` on Open Media's server, readable only by the person | Kept with the account so the person and their agents can see what was done; pending ones expire unrun after 7 days | Deleted with the account; included in the data export |
 | Public kind 1 notes and kind 0 profiles from relays | To show Nostr in Feed, search and profiles | In memory on the person's device (profiles in a small in-memory cache); never sent to or stored on Open Media's server | Until the app reloads | Not stored; each load reads the relays again |
 | Person's public key and display name | Shows which account is connected | The person's device: Keychain/Keystore on phones; on the web, encrypted (AES-GCM, non-extractable key in IndexedDB) | Until disconnect, sign-out or account deletion | Disconnect, sign-out and account deletion remove it |
 | NIP-46 connection key, signer's public key and signer relays | To ask the person's signer to sign | Same as above | Same | Same; the person can also revoke Open Media in the signer |
@@ -84,3 +86,4 @@ Sources are listed with IDs (S1…) under Sources. All were read on 2026-12-08. 
 |---|---|
 | 2026-12-08 | Report created. Found G-01 to G-05. |
 | 2026-12-08 | Connection moved to `networkSecretStorage()`: encrypted on the web, old plain copies sealed on first read (G-01 fixed). The per-account owner check is still missing (new G-06). |
+| 2026-12-10 | Agents can reach Nostr through the person's device (ADR 0048): the server now keeps the connected handle and profile link and the actions agents queue, never a key; the person's app signs each action. Rows added to *What Open Media accesses and keeps*. |

@@ -38,7 +38,7 @@ The slash commands were six hand-written files. The README counts were stale (11
   - a named tool is not registered, or a source no longer exists;
   - a gap has no reason;
   - tools cover fewer than 80% of the non-plumbing capabilities.
-- Gaps kept on purpose:
+- Gaps kept on purpose (superseded on 2026-12-10 by [ADR 0048](0048-agents-can-do-everything.md): every one of these now has a tool, and only plumbing may have none):
   - **secret:** passwords, passkeys, the authenticator app, recovery codes, and saving an AI key. An agent that could change them could take over the account.
   - **apps-only:** listing or disconnecting connected apps. An app may not manage other apps, and the REST route refuses them too.
   - **device-keys:** cross-posting, and likes and replies on Farcaster, Lens, Hive and DeSo, are signed with keys on the device. Linking a wallet needs the wallet's own signature.
@@ -83,6 +83,7 @@ Every manifest, registry entry, package and link now names `Manifest-Startup/ope
 
 - An agent can do 58 of the app’s 72 non-plumbing capabilities. Each of the other 14 has a written reason, and a new feature cannot land without one or the other.
 - The plugin is now 2.1.0, with 24 public tools plus 113 account tools: 137 in all.
+- Update (2026-12-10, 2.2.0): later tools and skills shipped under 2.1.0, so installed copies never received them. Each version is now recorded in `agent-plugin/release.json` with a hash of the plugin's files; `npm run agent-plugin:bump -- X.Y.Z` writes it, and `agentSkills.test.ts` fails when the files change without a new version.
 - **Not verified:**
   - the new tools against production (they need a deploy);
   - how Cursor handles OAuth for plugin MCP servers (its docs say nothing);
