@@ -103,7 +103,7 @@ One plugin folder serves every catalog (ADR 0027):
 
 Smithery, the Cline MCP Marketplace, the Claude connectors directory and ChatGPT apps take a URL or a form, not a file in this repository; the steps are in ADR 0043.
 
-Name, version and servers are kept equal across all of them by a test, and no file holds a token.
+Name, version and servers are kept equal across all of them by a test, and no file holds a token. Installed copies are cached by version, so any change in `agent-plugin/` needs a new one: `npm run agent-plugin:bump -- X.Y.Z` sets it everywhere and records it with a hash of the files in `release.json`, and the test fails until you do.
 
 - **Source:** [github.com/Manifest-Startup/open-media](https://github.com/Manifest-Startup/open-media)
 - **Links:** [Privacy](https://api.openmedia.site/privacy) · [Terms](https://api.openmedia.site/terms) · [Support](https://api.openmedia.site/contact)

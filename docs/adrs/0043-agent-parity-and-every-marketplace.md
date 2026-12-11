@@ -83,6 +83,7 @@ Every manifest, registry entry, package and link now names `Manifest-Startup/ope
 
 - An agent can do 58 of the app’s 72 non-plumbing capabilities. Each of the other 14 has a written reason, and a new feature cannot land without one or the other.
 - The plugin is now 2.1.0, with 24 public tools plus 113 account tools: 137 in all.
+- Update (2026-12-10, 2.2.0): later tools and skills shipped under 2.1.0, so installed copies never received them. Each version is now recorded in `agent-plugin/release.json` with a hash of the plugin's files; `npm run agent-plugin:bump -- X.Y.Z` writes it, and `agentSkills.test.ts` fails when the files change without a new version.
 - **Not verified:**
   - the new tools against production (they need a deploy);
   - how Cursor handles OAuth for plugin MCP servers (its docs say nothing);
