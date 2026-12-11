@@ -1,7 +1,7 @@
 import Ionicons from "./Icon";
 import { useThemedStyles } from './useThemedStyles';
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Image, Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { AppState, Image, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "./Text";
 
 import {
@@ -46,7 +46,9 @@ import { ThemeColors } from "../theme";
 import { useOpenMediaTheme } from "../themeContext";
 import { AskMark } from "./AiMark";
 import type { SettingFocus } from "./SettingAnchor";
-import { securitySettingsPath } from "../domain/signInGateway";
+import { readHandOff } from "../domain/networkRelay";
+import { connectNetwork } from "./useCrossPosting";
+import { useNetworkRelay } from "./useNetworkRelay";
 import { settingForSection } from "../domain/settings";
 import { FeedView } from "./OpenMediaFeed";
 import { lazyComponent, whenIdle } from "./lazyComponent";
@@ -649,13 +651,27 @@ export function OpenMediaApp({
     else { navigate("settings"); setSettingsFocus(focus); }
   };
 
-  // openmedia.site/settings/security (linked from apps such as Manifest) opens Sign-in and security.
+  // Settings links from agents and apps such as Manifest (ADR 0048): openmedia.site/settings/<id> on
+  // the web and openmedia://settings/<id> in the phone app open that setting; ?connect=<network> on
+  // Cross-posting also starts connecting the network, so the person only approves it there.
   useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined" || window.location.pathname.replace(/\/$/, "") !== securitySettingsPath) return;
-    window.history.replaceState(null, "", "/");
-    openSetting("password");
+    const open = (link: string | null | undefined) => {
+      const handOff = link ? readHandOff(link) : undefined;
+      if (!handOff) return false;
+      openSetting(handOff.setting);
+      if (handOff.connect && handOff.setting === "cross-posting") void connectNetwork(handOff.connect);
+      return true;
+    };
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && open(`${window.location.pathname}${window.location.search}`)) window.history.replaceState(null, "", "/");
+      return undefined;
+    }
+    Linking.getInitialURL().then(open).catch(() => undefined);
+    const subscription = Linking.addEventListener("url", ({ url }) => { open(url); });
+    return () => subscription.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useNetworkRelay(currentUserId);
 
   useEffect(() => {
     if (!aiActions.length) return;

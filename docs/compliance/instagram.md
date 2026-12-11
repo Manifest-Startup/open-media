@@ -7,7 +7,7 @@
 | **Developer app** | Not created yet. Planned: a Meta app with the Instagram API (Instagram Login) product in the Meta App Dashboard, owned by Open Media's Meta Business account; redirect `https://api.openmedia.site/v1/social/instagram/callback`; data deletion `https://api.openmedia.site/v1/social/instagram/data-deletion`, deauthorize `https://api.openmedia.site/v1/social/instagram/deauthorize` (owner pastes these into the app's settings) |
 | **Secrets** | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` (the Instagram app secret): to be Cloudflare Worker secrets on `convo-mail-sync`, with the source of truth in Infisical (OpenMedia → Production → `/worker`). Not set today. |
 | **Status** | Built, off (no app). `/v1/social/status` → `"instagram": false`; the app shows "Coming soon". |
-| **Last reviewed** | 2026-12-08 by Claude Code for the owner |
+| **Last reviewed** | 2026-12-10 by Claude Code for the owner |
 | **Next review** | Before Instagram is turned on, then 2027-06-08, or sooner if Meta changes its terms, the Graph API version or permissions |
 | **Related ADRs** | [0033](../adrs/0033-every-social-network-bluesky-mastodon-nostr-and-official-oauth.md) |
 
@@ -19,6 +19,8 @@ The posting design meets Meta's consent and data rules: a Reel goes to Instagram
 
 | Data | Why | Where it lives | How long | How it is deleted |
 |---|---|---|---|---|
+| The connected Instagram account's handle and profile link, and whether new posts go there by default | So the person's own agents can see which networks they connected (ADR 0048). Never a key, token or password. | `network_connections` on Open Media's server, readable only by the person (row-level security) | Until they disconnect Instagram or delete their account | Deleted on disconnect; deleted with the account |
+| Actions the person's agents queued for Instagram (a post's text to cross-post, or the Instagram post to like, reshare or reply to, and the result) | So the person's Open Media app can sign them with the key on their device (ADR 0048); the server cannot sign anything | `network_actions` on Open Media's server, readable only by the person | Kept with the account so the person and their agents can see what was done; pending ones expire unrun after 7 days | Deleted with the account; included in the data export |
 | Instagram long-lived access token (60 days) | To publish the Reels the person chooses | The person's device only: Keychain/Keystore on phones; on web, encrypted (AES-GCM, non-extractable key in IndexedDB). Passes through the Open Media server for each post, and is never stored or logged there. | Until it expires, the person disconnects, signs out or deletes their account | Disconnect, sign-out and account deletion remove it from the device. The person can remove Open Media on Instagram. |
 | Instagram user ID and username | The user ID is where the Reel is published; the username shows which account is connected | Same as the token, in the same record | Same as the token | Same as the token |
 | IDs of Reels published to Instagram | Links "View on Instagram" and avoids posting twice | The device's cross-post record | Last 300 posts | Sign-out and account deletion clear it |
@@ -91,3 +93,4 @@ Sources are listed with IDs (S1…) under Sources. All were read on 2026-12-08.
 | 2026-12-08 | Report created while Instagram is built but off. Found G-01 to G-06. |
 | 2026-12-08 | Data deletion and deauthorize callbacks added (G-01 fixed; owner pastes the URLs). A 60-day refresh branch was added but can't run, because `refreshSession` requires a refresh token first (G-04 still open, fix described). Evidence lines updated for the changed `socialOAuth.ts`, `mailHandler.ts` and `oauthNetwork.ts`. |
 | 2026-12-08 | `refreshSession` no longer needs a refresh token for Instagram, so the 60-day token is extended with `ig_refresh_token` in its last week, with a test (G-04 fixed). `socialOAuth.ts` line references updated. |
+| 2026-12-10 | Agents can reach Instagram through the person's device (ADR 0048): the server now keeps the connected handle and profile link and the actions agents queue, never a key; the person's app signs each action. Rows added to *What Open Media accesses and keeps*. |

@@ -10,6 +10,7 @@
  * don't run JavaScript, with RFC 8288 Link headers to the discovery documents.
  */
 import { homeLinkHeader, isSitePath, prefersMarkdown, withAgentHomepage } from './agentSite.js';
+import { readHandOff } from '../../../src/domain/networkRelay';
 
 export interface WebAppEnv {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
@@ -17,6 +18,8 @@ export interface WebAppEnv {
 }
 
 const appPages = new Set(['/', '/index.html', '/auth', '/passkey', '/signin', '/settings/security']);
+/** /settings/<id>: one setting, as hand-off links from agents and apps open it (ADR 0048). */
+const isSettingsPage = (pathname: string) => readHandOff(pathname) !== undefined && pathname.startsWith('/settings/');
 /** Single words that are pages or API roots, never profile shortcuts. */
 const reservedPaths = new Set(['auth', 'authorize', 'oauth', 'passkey', 'v1', 'api', 'open', 'me', 'mcp', 'docs', 'policies', 'feeds', 'ask', 'agent', 'assets', 'brand', 'feed', 'mission', 'developers', 'settings', 'messages', 'clips', 'search', 'profile', 'login', 'signin', 'signup', 'about', 'jobs', 'work', 'health']);
 const appFiles = /^\/(?:_expo\/|assets\/|brand\/|favicon\.ico$|metadata\.json$)/;
@@ -54,11 +57,12 @@ export async function handleWebAppRequest(request: Request, env: WebAppEnv): Pro
   if (browser && shortcut && !appPages.has(url.pathname) && !isSitePath(url.pathname) && !reservedPaths.has(shortcut.toLowerCase())) {
     return Response.redirect(`https://${url.hostname}/@${shortcut.toLowerCase()}${url.search}`, 301);
   }
-  if (!appPages.has(url.pathname) && !profile) return undefined;
+  const settings = isSettingsPage(url.pathname);
+  if (!appPages.has(url.pathname) && !profile && !settings) return undefined;
   if (!browser || prefersMarkdown(request) || url.searchParams.has('mode')) return undefined;
   // The build's index.html is served at "/"; the app reads /auth's query, /passkey's fragment and /signin's query itself.
   const app = await env.ASSETS.fetch(new Request(new URL('/', url), request));
-  if (url.pathname === '/auth' || url.pathname === '/passkey' || url.pathname === '/signin' || url.pathname === '/settings/security' || profile || !app.ok || !(app.headers.get('content-type') ?? '').includes('text/html')) return app;
+  if (url.pathname === '/auth' || url.pathname === '/passkey' || url.pathname === '/signin' || settings || profile || !app.ok || !(app.headers.get('content-type') ?? '').includes('text/html')) return app;
   const headers = new Headers(app.headers);
   for (const name of ['content-length', 'etag', 'last-modified']) headers.delete(name);
   headers.set('link', homeLinkHeader(url.origin));

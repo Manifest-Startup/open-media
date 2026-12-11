@@ -61,8 +61,9 @@ test('the parity map names only real tools, operations and functions, and every 
       assert.ok(capability.noTool && capability.noTool.reason.length > 20, `${capability.capability}: say why there is no tool`);
     }
   }
-  // Gaps stay the exception: most of the app is reachable by agents.
-  const features = appCapabilities.filter((capability) => capability.noTool?.kind !== 'internal');
-  const covered = features.filter((capability) => capability.tools).length;
-  assert.ok(covered / features.length >= 0.8, `${covered} of ${features.length} capabilities have tools`);
+  // Hard rule (ADR 0048): everything a person can do, an agent can do. Only plumbing has no tool;
+  // steps only the person can finish are hand-off tools (open_in_app, connect_network), and actions
+  // signed with keys on their device are queued for their app (cross_post, interact_on_network).
+  const withoutTools = appCapabilities.filter((capability) => !capability.tools?.length);
+  for (const capability of withoutTools) assert.equal(capability.noTool?.kind, 'internal', `${capability.capability}: give it a tool (a hand-off link if only the person can finish it); only plumbing may have none`);
 });

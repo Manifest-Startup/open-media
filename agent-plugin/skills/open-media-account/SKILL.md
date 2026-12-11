@@ -18,7 +18,7 @@ Everything here acts on the person's own account (`https://api.openmedia.site/ac
 ## Profile
 
 1. `get_me` reads the profile. A new account answers no_profile: ask for a name and handle and call `set_up_profile`.
-2. `edit_profile` changes the display name and bio (public: confirm the exact text). The @handle never changes here, and the picture is chosen in the app.
+2. `edit_profile` changes the display name and bio (public: confirm the exact text). The @handle never changes here. The picture is a file they choose: `open_in_app` with `edit-profile` hands them the place.
 3. `get_profile_fields` / `set_profile_fields`: location, links, email and phone, each with who may see it. `set_linked_accounts` lists their accounts on other networks.
 4. Work profile and resume: use the open-media-work skill. `get_resume` reads anyone's public resume.
 

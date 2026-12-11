@@ -7,7 +7,7 @@
 | **Developer app** | Not created yet. Planned: "Open Media" in the X Developer Console (console.x.com), owned by the owner's X account; redirect `https://api.openmedia.site/v1/social/x/callback` (the API origin the app calls, `scripts/build-web-production.ts:20`) |
 | **Secrets** | `X_CLIENT_ID`, `X_CLIENT_SECRET`: to be Cloudflare Worker secrets on `convo-mail-sync`, with the source of truth in Infisical (OpenMedia → Production → `/worker`). Not set today. |
 | **Status** | Built, off (no app). `/v1/social/status` → `"x": false`; the app shows "Coming soon". |
-| **Last reviewed** | 2026-12-08 by Claude Code for the owner |
+| **Last reviewed** | 2026-12-10 by Claude Code for the owner |
 | **Next review** | Before X is turned on, then 2027-06-08, or sooner if X changes its terms, pricing or API |
 | **Related ADRs** | [0033](../adrs/0033-every-social-network-bluesky-mastodon-nostr-and-official-oauth.md) |
 
@@ -19,6 +19,8 @@ The posting design meets X's Developer Policy: every post to X is the person's o
 
 | Data | Why | Where it lives | How long | How it is deleted |
 |---|---|---|---|---|
+| The connected X account's handle and profile link, and whether new posts go there by default | So the person's own agents can see which networks they connected (ADR 0048). Never a key, token or password. | `network_connections` on Open Media's server, readable only by the person (row-level security) | Until they disconnect X or delete their account | Deleted on disconnect; deleted with the account |
+| Actions the person's agents queued for X (a post's text to cross-post, or the X post to like, reshare or reply to, and the result) | So the person's Open Media app can sign them with the key on their device (ADR 0048); the server cannot sign anything | `network_actions` on Open Media's server, readable only by the person | Kept with the account so the person and their agents can see what was done; pending ones expire unrun after 7 days | Deleted with the account; included in the data export |
 | X access token (2 hours) and refresh token | To post what the person chooses; the refresh token avoids signing in again every two hours | The person's device only: Keychain/Keystore on phones; on web, encrypted (AES-GCM, non-extractable key in IndexedDB). Passes through the Open Media server for each post and each refresh, and is never stored or logged there. | Until the person disconnects, signs out or deletes their account, or X ends the session | Disconnect, sign-out and account deletion remove it from the device. Disconnect also revokes it at X (`POST /2/oauth2/revoke`, best effort). |
 | X user ID, @username and profile link | The handle shows which account is connected; the username builds the link to the new post | Same as the token, in the same record | Same as the token | Same as the token |
 | IDs of posts shared to X | Links "View on X" and avoids posting twice | The device's cross-post record | Last 300 posts | Sign-out and account deletion clear it |
@@ -91,3 +93,4 @@ Sources are listed with IDs (S1…) under Sources. All were read on 2026-12-08.
 |---|---|
 | 2026-12-08 | Report created while X is built but off. Found G-01 to G-05. |
 | 2026-12-08 | `like.write` removed and the approval text fixed (G-01 fixed). Disconnect revokes the token at X through `POST /v1/social/x/revoke` (G-02 fixed). Evidence lines updated for the changed `socialOAuth.ts`, `mailHandler.ts` and `oauthNetwork.ts`. |
+| 2026-12-10 | Agents can reach X through the person's device (ADR 0048): the server now keeps the connected handle and profile link and the actions agents queue, never a key; the person's app signs each action. Rows added to *What Open Media accesses and keeps*. |

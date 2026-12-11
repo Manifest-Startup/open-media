@@ -38,7 +38,7 @@ The slash commands were six hand-written files. The README counts were stale (11
   - a named tool is not registered, or a source no longer exists;
   - a gap has no reason;
   - tools cover fewer than 80% of the non-plumbing capabilities.
-- Gaps kept on purpose:
+- Gaps kept on purpose (superseded on 2026-12-10 by [ADR 0048](0048-agents-can-do-everything.md): every one of these now has a tool, and only plumbing may have none):
   - **secret:** passwords, passkeys, the authenticator app, recovery codes, and saving an AI key. An agent that could change them could take over the account.
   - **apps-only:** listing or disconnecting connected apps. An app may not manage other apps, and the REST route refuses them too.
   - **device-keys:** cross-posting, and likes and replies on Farcaster, Lens, Hive and DeSo, are signed with keys on the device. Linking a wallet needs the wallet's own signature.

@@ -204,7 +204,12 @@ export async function exportCurrentAccountData(): Promise<
   const profile = exported.profile as { handle?: string; display_name?: string; professional?: unknown } | null;
   const professional = professionalFrom(profile?.professional);
   const fields = await loadMyProfileFields().catch(() => []);
-  const withFields = { ...exported, profileFields: fields };
+  // Networks connected on the person's devices and actions their agents queued (ADR 0048); never a key.
+  const [connections, actions] = await Promise.all([
+    requireClient().from("network_connections").select("network, handle, profile_url, posts_by_default, updated_at").order("network"),
+    requireClient().from("network_actions").select("id, kind, network, payload, status, result, error, source_app, created_at, updated_at").order("created_at"),
+  ]);
+  const withFields = { ...exported, profileFields: fields, networkConnections: connections.data ?? [], networkActions: actions.data ?? [] };
   return professional && profile?.handle && !isEmptyProfessional(professional)
     ? { ...withFields, jsonResume: toJsonResume(professional, { name: profile.display_name ?? profile.handle, handle: profile.handle }) }
     : withFields;

@@ -55,8 +55,8 @@ Scripts and CI can use a token instead: `https://api.openmedia.site/me/mcp` with
 
 <!-- generated:plugin-contents (npm run agent-plugin:sync) -->
 - **3 MCP servers:**
-  - `open-media` (public: 24 tools)
-  - `open-media-account` (your account: 122 more, 146 in all)
+  - `open-media` (public: 25 tools)
+  - `open-media-account` (your account: 136 more, 161 in all)
   - `open-media-docs`
 - **11 skills** that teach an agent to use Open Media well, safely:
   - `open-media`

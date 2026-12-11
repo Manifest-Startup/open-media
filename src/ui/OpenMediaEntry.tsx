@@ -12,7 +12,8 @@ import { completeHandedOffSignIn, completeSignInURL, getSupabaseClient, localAut
 import { getCurrentProfile, OpenMediaProfile, saveCurrentProfile } from '../data/openMediaService';
 import { clearLaunchCache, readLaunchCache, writeLaunchCache } from '../data/launchCache';
 import { profileHandleFromPath } from '../domain/profileFields';
-import { gatewayPath, normalizeRecoveryCode, securitySettingsPath } from '../domain/signInGateway';
+import { readHandOff } from '../domain/networkRelay';
+import { gatewayPath, normalizeRecoveryCode } from '../domain/signInGateway';
 import { ThemeColors } from '../theme';
 import { useOpenMediaTheme } from '../themeContext';
 import { BrandMark } from './BrandMark';
@@ -136,8 +137,8 @@ export function OpenMediaEntry() {
   if (loadFailed) return <RetryStatus error={error} onRetry={() => setRetryVersion((value) => value + 1)} onSignOut={session ? async () => { await signOut(); setSession(undefined); setLoadFailed(false); } : undefined} />;
   if (handedOff && !session) return <HandedOff />;
   // On the web, signing in (and a pending second step) happens on the sign-in gateway, openmedia.site/signin (ADR 0042).
-  // Signed out at /settings/security: sign in first, then come back to it.
-  if (Platform.OS === 'web' && !session && window.location.pathname.replace(/\/$/, '') === securitySettingsPath) return <ToSignInGateway />;
+  // Signed out at a settings link (/settings/security, or one an agent handed over, ADR 0048): sign in first, then come back to it.
+  if (Platform.OS === 'web' && !session && readHandOff(`${window.location.pathname}${window.location.search}`)) return <ToSignInGateway />;
   if (!session && !signingIn) return <PublicSite onSignIn={() => { setError(''); if (Platform.OS === 'web') openSignInGateway(); else setSigningIn(true); }} />;
   if (Platform.OS === 'web' && (!session || passkeyNeeded)) return <ToSignInGateway />;
   if (session && passkeyNeeded) return <PasskeyStep onSignOut={async () => { forgetPendingPasswordReset(); await signOut(); passkeyPending.current = false; setPasskeyNeeded(false); setSession(undefined); }} />;
@@ -516,7 +517,9 @@ function ProfileSetup({ session, error, onError, onComplete, onSignOut }: { sess
 
 /** The web app's sign-in page, returning to where the person was. */
 function openSignInGateway() {
-  const here = `${window.location.pathname}${window.location.hash}`;
+  // A settings link keeps its query (?connect=farcaster) through sign-in; other pages don't, so no one-time value is carried along.
+  const search = readHandOff(`${window.location.pathname}${window.location.search}`) ? window.location.search : '';
+  const here = `${window.location.pathname}${search}${window.location.hash}`;
   window.location.assign(here === '/' || here.startsWith('/auth') ? gatewayPath : `${gatewayPath}?next=${encodeURIComponent(here)}`);
 }
 

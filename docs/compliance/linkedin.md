@@ -7,7 +7,7 @@
 | **Developer app** | "Open Media" in the LinkedIn Developer Portal (linkedin.com/developers/apps), tied to Open Media's LinkedIn Page; products: Share on LinkedIn, Sign In with LinkedIn using OpenID Connect; redirect `https://openmedia.site/v1/social/linkedin/callback`. Note (owner to confirm): `callbackURL` builds the redirect from the API origin the app calls, which in production is `https://api.openmedia.site` (`scripts/build-web-production.ts:20`), so the live LinkedIn app must also list `https://api.openmedia.site/v1/social/linkedin/callback` |
 | **Secrets** | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`: Cloudflare Worker secrets on `convo-mail-sync`, with the source of truth in Infisical (OpenMedia → Production → `/worker`). Optional variable `LINKEDIN_API_VERSION` (YYYYMM). |
 | **Status** | Live since 2026-11-25 (`/v1/social/status` → `"linkedin": true`) |
-| **Last reviewed** | 2026-11-25 by Claude Code for the owner |
+| **Last reviewed** | 2026-12-10 by Claude Code for the owner |
 | **Next review** | 2027-05-25, or sooner if LinkedIn changes its terms, scopes or API version. The API version must be bumped before 202611 is retired (about November 2027). |
 | **Related ADRs** | [0033](../adrs/0033-every-social-network-bluesky-mastodon-nostr-and-official-oauth.md) |
 
@@ -26,6 +26,8 @@ Two items are only partly met: LI-16 (the logo is drawn from an icon font, not L
 
 | Data | Why | Where it lives | How long | How it is deleted |
 |---|---|---|---|---|
+| The connected LinkedIn account's handle and profile link, and whether new posts go there by default | So the person's own agents can see which networks they connected (ADR 0048). Never a key, token or password. | `network_connections` on Open Media's server, readable only by the person (row-level security) | Until they disconnect LinkedIn or delete their account | Deleted on disconnect; deleted with the account |
+| Actions the person's agents queued for LinkedIn (a post's text to cross-post, or the LinkedIn post to like, reshare or reply to, and the result) | So the person's Open Media app can sign them with the key on their device (ADR 0048); the server cannot sign anything | `network_actions` on Open Media's server, readable only by the person | Kept with the account so the person and their agents can see what was done; pending ones expire unrun after 7 days | Deleted with the account; included in the data export |
 | LinkedIn access token (60 days) | To share the posts the person chooses | The person's device only: Keychain/Keystore on phones; on web, encrypted (AES-GCM, non-extractable key in IndexedDB). Passes through the Open Media server for each share, and is never stored or logged there. | Until it expires, the person disconnects, signs out or deletes their account | Disconnect, sign-out and account deletion remove it from the device. The person can also revoke it on LinkedIn. |
 | LinkedIn member ID (`sub`) and name | The member ID is the post's author (`urn:li:person:…`). The name shows which account is connected. | Same as the token, in the same record | Same as the token | Same as the token |
 | IDs of posts shared to LinkedIn (post URN) | Links "View on LinkedIn" and avoids posting twice | The device's cross-post record | Last 300 posts | Sign-out and account deletion clear it |
@@ -104,3 +106,4 @@ Sources are listed with IDs (S1…) under Sources. All were read on 2026-11-25.
 | 2026-11-24 | API version 202510, retired on 2026-10-15, replaced with 202611. Hashtags and escaping fixed (open-media #20). |
 | 2026-11-25 | LinkedIn turned on. First review: fixed LI-04, LI-05, LI-07, LI-08 and LI-09. Added length-after-escaping check. Report created. |
 | 2026-12-08 | Added a note (owner to confirm) that the live app must list `https://api.openmedia.site/v1/social/linkedin/callback`, because the redirect uses the API origin. |
+| 2026-12-10 | Agents can reach LinkedIn through the person's device (ADR 0048): the server now keeps the connected handle and profile link and the actions agents queue, never a key; the person's app signs each action. Rows added to *What Open Media accesses and keeps*. |
